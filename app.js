@@ -86,7 +86,11 @@
     const dd = String(d.getDate()).padStart(2,'0');
     const mm = String(d.getMonth()+1).padStart(2,'0');
     const yy = d.getFullYear();
-    return `${dd} / ${mm} / ${yy}`;
+    return khmerDigits(`${dd} / ${mm} / ${yy}`);
+  }
+  function khmerDigits(str){
+    const digits = '០១២៣៤៥៦៧៨៩';
+    return String(str).replace(/[0-9]/g, ch => digits[+ch]);
   }
 
   // ---------------- Init cover picker ----------------
@@ -177,7 +181,7 @@
 
   function pageNumberFor(index){
     // page number counts only the "pages" array (title/gallery), 1-indexed
-    return index+1;
+    return khmerDigits(index+1);
   }
 
   function renderAll(){
@@ -233,14 +237,14 @@
     const header = document.createElement('div');
     header.className='page-header';
     header.innerHTML = `
-      <div class="page-header-left">
-        <img class="page-header-logo" src="${LOGO_PLACEHOLDER}">
-        <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
-      </div>
+      <img class="page-header-logo" src="${MOSVY_LOGO}">
+      <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
       <input class="page-header-date" value="${escapeHtml(p.date||'')}">
     `;
-    header.querySelector('.page-header-date').addEventListener('input', (e)=>{
-      p.date = e.target.value;
+    const dateInput = header.querySelector('.page-header-date');
+    dateInput.addEventListener('input', (e)=>{
+      p.date = khmerDigits(e.target.value);
+      e.target.value = p.date;
     });
     return header;
   }
@@ -249,29 +253,31 @@
     const wrap = document.createElement('div');
     wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.flex='1';
 
-    const row = document.createElement('div');
-    row.className='titlepage-eventrow';
-
-    const numInput = document.createElement('input');
-    numInput.className='eventnum-input';
-    numInput.value = p.eventNum;
-    numInput.addEventListener('input', e=>{ p.eventNum = e.target.value; syncSidebarLabel(); });
-
-    const titleInput = document.createElement('textarea');
-    titleInput.className='eventtitle-input';
-    titleInput.rows=2;
-    titleInput.value = p.eventTitle;
-    titleInput.addEventListener('input', e=>{ p.eventTitle = e.target.value; syncSidebarLabel(); });
-
-    row.appendChild(numInput);
-    row.appendChild(titleInput);
+    const titleArea = document.createElement('textarea');
+    titleArea.className='eventtitle-input';
+    titleArea.rows=2;
+    titleArea.value = [p.eventNum, p.eventTitle].filter(Boolean).join(' ') || '';
+    const autoResize = ()=>{
+      if(!titleArea.scrollHeight) return;
+      titleArea.style.height='auto';
+      titleArea.style.height = titleArea.scrollHeight+'px';
+    };
+    titleArea.addEventListener('input', e=>{
+      const val = e.target.value;
+      const m = val.match(/^([^៖:]*[៖:])\s*([\s\S]*)$/);
+      if(m){ p.eventNum = m[1].trim(); p.eventTitle = m[2].trim(); }
+      else { p.eventNum = ''; p.eventTitle = val.trim(); }
+      syncSidebarLabel(); autoResize();
+    });
+    setTimeout(autoResize, 0);
+    if(document.fonts && document.fonts.ready) document.fonts.ready.then(autoResize);
 
     const contentArea = document.createElement('textarea');
     contentArea.className='content-textarea';
     contentArea.value = p.content;
     contentArea.addEventListener('input', e=>{ p.content = e.target.value; });
 
-    wrap.appendChild(row);
+    wrap.appendChild(titleArea);
     wrap.appendChild(contentArea);
     return wrap;
   }
@@ -562,7 +568,7 @@
       pageEl.appendChild(body);
       const footer = document.createElement('div');
       footer.className='page-footer';
-      footer.textContent = idx+1;
+      footer.textContent = khmerDigits(idx+1);
       pageEl.appendChild(footer);
       printArea.appendChild(pageEl);
     });
@@ -596,10 +602,8 @@
     const header = document.createElement('div');
     header.className='page-header';
     header.innerHTML = `
-      <div class="page-header-left">
-        <img class="page-header-logo" src="${LOGO_PLACEHOLDER}">
-        <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
-      </div>
+      <img class="page-header-logo" src="${MOSVY_LOGO}">
+      <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
       <div class="page-header-date" style="width:auto;">${escapeHtml(p.date||'')}</div>
     `;
     return header;
@@ -608,10 +612,7 @@
     const wrap = document.createElement('div');
     wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.flex='1';
     wrap.innerHTML = `
-      <div class="titlepage-eventrow">
-        <div class="eventnum-input" style="width:auto;white-space:nowrap;">${escapeHtml(p.eventNum)}</div>
-        <div class="eventtitle-input" style="white-space:pre-wrap;">${escapeHtml(p.eventTitle)}</div>
-      </div>
+      <div class="eventtitle-input" style="white-space:pre-wrap;">${escapeHtml([p.eventNum,p.eventTitle].filter(Boolean).join(' '))}</div>
       <div class="content-textarea" style="white-space:pre-wrap;">${escapeHtml(p.content)}</div>
     `;
     return wrap;

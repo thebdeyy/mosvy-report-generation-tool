@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>កម្មវិធីបង្កើតរបាយការណ៍</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===================== TOP BAR ===================== -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="topbar-title">កម្មវិធីបង្កើតរបាយការណ៍</div>
+    </div>
+    <div class="topbar-right" id="topbar-editor-actions" style="display:none;">
+      <button class="btn" id="btn-open-drafts">ឯកសារព្រាង</button>
+      <button class="btn" id="btn-save-draft">រក្សាទុក</button>
+      <button class="btn btn-primary" id="btn-export-pdf">នាំចេញ PDF</button>
+    </div>
+  </div>
+
+  <!-- ===================== SCREEN: COVER SELECT ===================== -->
+  <div class="screen active" id="screen-cover">
+    <div class="cover-select-header">
+      <h1>ជ្រើសរើសទំព័រមុខ</h1>
+      <p>ជ្រើសរើសពណ៌គម្រូសម្រាប់ទំព័រមុខ។ អ្នកអាចកែសម្រួលអត្ថបទបន្ទាប់ពីជ្រើសរើស។</p>
+    </div>
+    <div class="cover-grid" id="cover-grid"></div>
+  </div>
+
+  <!-- ===================== SCREEN: EDITOR ===================== -->
+  <div class="screen" id="screen-editor">
+    <div class="editor-layout">
+      <div class="sidebar">
+        <div class="cover-pill" id="sidebar-cover-item">ទំព័រមុខ</div>
+        <h3>ទំព័រ</h3>
+        <div id="page-list"></div>
+        <div class="add-page-buttons">
+          <button class="btn" id="btn-add-title">+ បញ្ចូលទំព័រចំណងជើង</button>
+          <button class="btn" id="btn-add-gallery">+ បញ្ចូលទំព័ររូបភាព</button>
+        </div>
+      </div>
+      <div class="canvas-wrap" id="canvas-wrap"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ===================== DRAFTS MODAL ===================== -->
+<div class="modal-overlay" id="drafts-modal">
+  <div class="modal">
+    <h3>ឯកសារព្រាង</h3>
+    <div class="save-name-row">
+      <input type="text" id="draft-name-input" placeholder="ឈ្មោះឯកសារ">
+      <button class="btn btn-primary btn-sm" id="btn-confirm-save">រក្សាទុក</button>
+    </div>
+    <div id="draft-list"></div>
+    <div class="modal-close-row"><button class="btn btn-sm" id="btn-close-modal">បិទ</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- print area, populated on export -->
+<div id="print-area"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

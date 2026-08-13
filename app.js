@@ -1,10 +1,11 @@
 (function(){
 
   // ---------------- Cover template options (color variants) ----------------
-  // These are gradient-based placeholders standing in for uploaded cover art.
+  // Green uses a real cover image (border decor is baked in, so overlays are
+  // skipped via bakedDecor); the others are gradient placeholders.
   // Swap `bg` with real uploaded image URLs later if desired.
   const COVER_TEMPLATES = [
-    { id:'green',  name:'បៃតង',   bg:'linear-gradient(160deg,#6fae5a 0%, #2f6f4e 55%, #1c4a33 100%)' },
+    { id:'green',  name:'បៃតង',   bg:'url("assets/covers/green_cover.png")', bakedDecor:true },
     { id:'blue',   name:'ខៀវ',    bg:'linear-gradient(160deg,#4f8fd6 0%, #2a5fa8 55%, #163c72 100%)' },
     { id:'maroon', name:'ស្វាយចាស់', bg:'linear-gradient(160deg,#b25a5a 0%, #7c2f2f 55%, #4e1a1a 100%)' },
     { id:'gold',   name:'មាស',    bg:'linear-gradient(160deg,#d9b35c 0%, #b8862f 55%, #7a5518 100%)' }
@@ -16,6 +17,45 @@
       <circle cx='60' cy='60' r='40' fill='#eaf3ee'/>
       <text x='60' y='66' font-size='11' text-anchor='middle' fill='#2f6f4e' font-family='sans-serif'>LOGO</text>
     </svg>`);
+
+  // Real MOSVY seal used on the cover (page headers keep the placeholder).
+  const MOSVY_LOGO = 'assets/mosvy_logo.png';
+
+  function svgDataUri(svg){
+    return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+  }
+
+  // Thin gold line with a center diamond, sits between line2 and the logo.
+  const COVER_DIVIDER = svgDataUri(`
+    <svg xmlns='http://www.w3.org/2000/svg' width='240' height='16'>
+      <line x1='0' y1='8' x2='104' y2='8' stroke='#ffffff' stroke-width='1.5'/>
+      <line x1='136' y1='8' x2='240' y2='8' stroke='#ffffff' stroke-width='1.5'/>
+      <path d='M 120 3 L 126 8 L 120 13 L 114 8 Z' fill='#ffffff'/>
+    </svg>`);
+
+  // Dotted-curve corner ornaments (gold), one per corner.
+  const COVER_CORNERS = {
+    tl: svgDataUri(`<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><path d='M 8 64 Q 8 8 64 8' fill='none' stroke='#ffffff' stroke-width='2' stroke-dasharray='1 6' stroke-linecap='round'/></svg>`),
+    tr: svgDataUri(`<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><path d='M 64 64 Q 64 8 8 8' fill='none' stroke='#ffffff' stroke-width='2' stroke-dasharray='1 6' stroke-linecap='round'/></svg>`),
+    bl: svgDataUri(`<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><path d='M 8 8 Q 8 64 64 64' fill='none' stroke='#ffffff' stroke-width='2' stroke-dasharray='1 6' stroke-linecap='round'/></svg>`),
+    br: svgDataUri(`<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><path d='M 64 8 Q 64 64 8 64' fill='none' stroke='#ffffff' stroke-width='2' stroke-dasharray='1 6' stroke-linecap='round'/></svg>`)
+  };
+
+  // Gold rule lines + corner ornaments; skipped for templates with bakedDecor.
+  function appendCoverDecor(el, tmpl){
+    if(tmpl.bakedDecor) return;
+    ['tl','tr','bl','br'].forEach(c=>{
+      const img = document.createElement('img');
+      img.src = COVER_CORNERS[c];
+      img.className = 'cv-corner cv-corner-'+c;
+      el.appendChild(img);
+    });
+    ['cv-rule-top','cv-rule-bottom'].forEach(cls=>{
+      const d = document.createElement('div');
+      d.className = 'cv-rule '+cls;
+      el.appendChild(d);
+    });
+  }
 
   // ---------------- State ----------------
   let state = null;
@@ -55,7 +95,7 @@
     const el = document.createElement('div');
     el.className='cover-choice';
     el.innerHTML = `
-      <div class="cover-thumb" style="background:${t.bg}"></div>
+      <div class="cover-thumb" style="background-image:${t.bg};background-size:cover;background-position:center"></div>
       <div class="cover-choice-name">${t.name}</div>
     `;
     el.addEventListener('click', ()=>{
@@ -303,11 +343,12 @@
     const tmpl = COVER_TEMPLATES.find(t=>t.id===cover.templateId) || COVER_TEMPLATES[0];
     const el = document.createElement('div');
     el.className='cover-canvas';
-    el.style.background = tmpl.bg;
+    el.style.backgroundImage = tmpl.bg;
     el.innerHTML = `
       <input class="cv-line1" value="${escapeHtml(cover.line1)}">
       <input class="cv-line2" value="${escapeHtml(cover.line2)}">
-      <img class="cv-logo" src="${LOGO_PLACEHOLDER}">
+      <img class="cv-divider" src="${COVER_DIVIDER}">
+      <img class="cv-logo" src="${MOSVY_LOGO}">
       <input class="cv-subtitle" value="${escapeHtml(cover.subtitle)}">
       <div class="cv-box">
         <input class="cv-boxline" value="${escapeHtml(cover.box1)}">
@@ -315,6 +356,7 @@
         <input class="cv-boxline" value="${escapeHtml(cover.box3)}">
       </div>
     `;
+    appendCoverDecor(el, tmpl);
     const [l1,l2,sub] = [el.querySelector('.cv-line1'), el.querySelector('.cv-line2'), el.querySelector('.cv-subtitle')];
     l1.addEventListener('input', e=> cover.line1=e.target.value);
     l2.addEventListener('input', e=> cover.line2=e.target.value);
@@ -323,6 +365,76 @@
     boxLines[0].addEventListener('input', e=> cover.box1=e.target.value);
     boxLines[1].addEventListener('input', e=> cover.box2=e.target.value);
     boxLines[2].addEventListener('input', e=> cover.box3=e.target.value);
+    return el;
+  }
+
+  // Renders a cover text line to a data-URL PNG with a gold->white gradient
+  // and a subtle drop shadow, so html2canvas (which can't clip backgrounds to
+  // text) still exports the effect correctly while keeping the Moul webfont.
+  function renderCoverLineImage(text, size, scale){
+    const W = 694, H = Math.round(size*1.4) + 4;
+    const cw = W*scale, ch = H*scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.font = size+'px "Moul", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 2;
+    const w = ctx.measureText(text).width;
+    const fit = w > W ? (size * W / w) : size;
+    if(fit < size) ctx.font = fit+'px "Moul", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, W/2, H/2);
+    return { src: canvas.toDataURL('image/png'), height: H };
+  }
+
+  function buildStaticCover(cover){
+    const tmpl = COVER_TEMPLATES.find(t=>t.id===cover.templateId) || COVER_TEMPLATES[0];
+    const el = document.createElement('div');
+    el.className='cover-canvas';
+    el.style.backgroundImage = tmpl.bg;
+
+    const lineImg = (text, size, marginBottom)=>{
+      const img = document.createElement('img');
+      const r = renderCoverLineImage(text, size, 2);
+      img.src = r.src;
+      img.style.width = '100%';
+      img.style.height = r.height+'px';
+      img.style.display = 'block';
+      if(marginBottom) img.style.marginBottom = marginBottom+'px';
+      return img;
+    };
+
+    el.appendChild(lineImg(cover.line1, 28));
+    el.appendChild(lineImg(cover.line2, 28));
+
+    const divider = document.createElement('img');
+    divider.src = COVER_DIVIDER;
+    divider.className = 'cv-divider';
+    el.appendChild(divider);
+
+    const logo = document.createElement('img');
+    logo.src = MOSVY_LOGO;
+    logo.className = 'cv-logo';
+    el.appendChild(logo);
+
+    el.appendChild(lineImg(cover.subtitle, 21, 24));
+
+    const box = document.createElement('div');
+    box.className = 'cv-box';
+    [cover.box1, cover.box2, cover.box3].forEach(t=>{
+      const d = document.createElement('div');
+      d.className = 'cv-boxline';
+      d.textContent = t;
+      box.appendChild(d);
+    });
+    el.appendChild(box);
+
+    appendCoverDecor(el, tmpl);
     return el;
   }
 
@@ -422,21 +534,16 @@
     printArea.style.left='-99999px';
     printArea.style.top='0';
 
+    // ensure Moul is loaded before rendering gradient text to canvas
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+
     // Build cover print page (A4 proportions using page-canvas width scale)
     const MM_W = 210, MM_H = 297;
     const PX_W = 794, PX_H = 1123; // ~96dpi A4
 
-    const coverPage = buildCoverCanvas(state.cover);
+    const coverPage = buildStaticCover(state.cover);
     coverPage.style.width = PX_W+'px';
     coverPage.style.height = PX_H+'px';
-    coverPage.querySelectorAll('input').forEach(inp=>{
-      const span = document.createElement('div');
-      span.textContent = inp.value;
-      span.className = inp.className;
-      span.style.cssText = window.getComputedStyle(inp).cssText;
-      span.style.background='transparent';
-      inp.replaceWith(span);
-    });
     printArea.appendChild(coverPage);
 
     state.pages.forEach((p, idx)=>{

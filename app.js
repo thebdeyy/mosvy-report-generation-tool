@@ -87,12 +87,14 @@
   const DEFAULT_CONTENT = '    នៅ ឯកឧត្តម ជា​ សុមេធី រដ្ឋមន្ត្រីក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា​ ';
   const OLD_PLACEHOLDER = 'អត្ថបទខ្លឹមសារនៅទីនេះ...';
 
-  function ensureSalutation(text){
-    text = text || '';
-    const trimmed = text.trim();
-    if(!trimmed || trimmed === OLD_PLACEHOLDER) return DEFAULT_CONTENT;
-    if(text.trimStart().startsWith(DEFAULT_CONTENT.trim())) return text;
-    return text ? DEFAULT_CONTENT + '\n\n' + text : DEFAULT_CONTENT;
+  function migrateContentDefaults(){
+    const base = DEFAULT_CONTENT.trim();
+    state.pages.forEach(p=>{
+      if(p.type!=='title') return;
+      const t = (p.content||'').trim();
+      if(!t || t === OLD_PLACEHOLDER){ p.content = DEFAULT_CONTENT; return; }
+      if(!t.startsWith(base)) p.content = DEFAULT_CONTENT + '\n\n' + p.content;
+    });
   }
 
   function renumberTitlePages(){
@@ -300,8 +302,11 @@
     `;
     const dateInput = header.querySelector('.page-header-date');
     dateInput.addEventListener('input', (e)=>{
+      const selStart = e.target.selectionStart;
+      const selEnd = e.target.selectionEnd;
       p.date = khmerDigits(e.target.value);
       e.target.value = p.date;
+      try{ e.target.setSelectionRange(selStart, selEnd); }catch(err){}
     });
     return header;
   }
@@ -329,7 +334,6 @@
     setTimeout(autoResize, 0);
     if(document.fonts && document.fonts.ready) document.fonts.ready.then(autoResize);
 
-    p.content = ensureSalutation(p.content);
     const contentArea = document.createElement('textarea');
     contentArea.className='content-textarea';
     contentArea.value = p.content;
@@ -643,6 +647,7 @@
       row.querySelector('.dr-load').addEventListener('click', ()=>{
         state = d.data;
         activePageIndex = -1;
+        migrateContentDefaults();
         renumberTitlePages();
         modal.classList.remove('active');
         goToEditor();
@@ -755,7 +760,7 @@
     wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.flex='1';
     wrap.innerHTML = `
       <div class="eventtitle-input" style="white-space:pre-wrap;">${escapeHtml([p.eventNum,p.eventTitle].filter(Boolean).join(' '))}</div>
-      <div class="content-textarea" style="white-space:pre-wrap;">${escapeHtml(ensureSalutation(p.content))}</div>
+      <div class="content-textarea" style="white-space:pre-wrap;">${escapeHtml(p.content)}</div>
     `;
     return wrap;
   }

@@ -149,6 +149,7 @@
     font-size:25px; font-weight:600; color:#1a5fb4; border:none; background:transparent;
     width:100%; outline:none; border-radius:4px; padding:2px 4px; resize:none; line-height:1.6;
     font-family:inherit; overflow:hidden; margin-bottom:12px; display:block;
+    text-align:justify;
   }
   .eventtitle-input:hover, .eventtitle-input:focus{background:#f1f2f4;}
   .content-textarea{

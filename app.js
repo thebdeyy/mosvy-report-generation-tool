@@ -85,7 +85,7 @@
   }
 
   function newTitlePage(){
-    return { type:'title', eventNum:'កម្មវិធីទី ០១៖', eventTitle:'ចំណងជើងព្រឹត្តិការណ៍', content:'អត្ថបទខ្លឹមសារនៅទីនេះ...', date: todayKhmerLike() };
+    return { type:'title', eventNum:'កម្មវិធីទី ០១ ៖', eventTitle:'ចំណងជើងព្រឹត្តិការណ៍', content:'    នៅ ឯកឧត្តម ជា​ សុមេធី រដ្ឋមន្ត្រីក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា​ ', date: todayKhmerLike() };
   }
   function newGalleryPage(){
     return { type:'gallery', date: todayKhmerLike(), images:new Array(8).fill(null) };

@@ -69,6 +69,7 @@
   .cover-thumb{
     width:100%; aspect-ratio:210/297; border-radius:8px; overflow:hidden;
     margin-bottom:10px; position:relative; display:flex; align-items:center; justify-content:center;
+    background-size:cover; background-position:center;
   }
   .cover-thumb img{width:100%; height:100%; object-fit:cover;}
   .cover-choice-name{font-size:13px; font-weight:500; color:var(--editor-muted);}

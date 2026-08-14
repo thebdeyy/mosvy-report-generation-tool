@@ -126,6 +126,7 @@
   }
 
   let activePageIndex = -1;
+  let galleryActiveCell = 0;
 
   // ---------------- Sidebar rendering ----------------
   const sidebarCoverItem = document.getElementById('sidebar-cover-item');
@@ -176,6 +177,24 @@
     state.pages.push(newGalleryPage());
     activePageIndex = state.pages.length-1;
     renderAll();
+  });
+
+  document.addEventListener('paste', (e)=>{
+    const p = state && state.pages[activePageIndex];
+    if(!p || p.type!=='gallery') return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if(!items) return;
+    for(const item of items){
+      if(item.kind==='file' && item.type.startsWith('image/')){
+        const f = item.getAsFile();
+        if(f){
+          e.preventDefault();
+          const idx = (galleryActiveCell >= 0 && galleryActiveCell < 8) ? galleryActiveCell : 0;
+          loadImageToCell(f, p, idx);
+          return;
+        }
+      }
+    }
   });
 
   // ---------------- Canvas rendering ----------------
@@ -319,23 +338,99 @@
       }
       cell.appendChild(fileInput);
 
-      cell.addEventListener('click', ()=> fileInput.click());
+      cell.addEventListener('click', ()=>{ galleryActiveCell = idx; fileInput.click(); });
       fileInput.addEventListener('change', (e)=>{
         const file = e.target.files[0];
         if(file) loadImageToCell(file, p, idx);
       });
-      cell.addEventListener('dragover', (e)=>{ e.preventDefault(); cell.classList.add('dragover'); });
+      cell.addEventListener('dragover', (e)=>{ e.preventDefault(); e.dataTransfer.dropEffect='copy'; cell.classList.add('dragover'); });
       cell.addEventListener('dragleave', ()=> cell.classList.remove('dragover'));
-      cell.addEventListener('drop', (e)=>{
-        e.preventDefault(); cell.classList.remove('dragover');
-        const file = e.dataTransfer.files[0];
-        if(file) loadImageToCell(file, p, idx);
+      cell.addEventListener('drop', async (e)=>{
+        e.preventDefault(); cell.classList.remove('dragover'); galleryActiveCell = idx;
+        const file = e.dataTransfer.files && e.dataTransfer.files[0];
+        if(file){ loadImageToCell(file, p, idx); return; }
+        if(e.dataTransfer.items){
+          for(const item of e.dataTransfer.items){
+            if(item.kind==='file'){
+              const f = item.getAsFile && item.getAsFile();
+              if(f){ loadImageToCell(f, p, idx); return; }
+            }
+          }
+        }
+        const url = extractDroppedUrl(e.dataTransfer);
+        if(url){ loadImageFromUrl(url, p, idx, cell); return; }
+        showToast('មិនអាចដាក់រូបភាពនេះបានទេ');
       });
 
       grid.appendChild(cell);
     });
 
     return grid;
+  }
+
+  function extractDroppedUrl(dt){
+    try{
+      if(!dt || !dt.types) return null;
+      const types = Array.from(dt.types);
+      for(const t of ['text/uri-list','text/plain']){
+        if(types.indexOf(t) !== -1){
+          const data = dt.getData(t) || '';
+          const first = data.split(/\r?\n/)[0].trim();
+          if(first && first.charAt(0) !== '#') return first;
+        }
+      }
+    }catch(e){}
+    return null;
+  }
+
+  async function loadImageFromUrl(url, p, idx, cell){
+    if(cell) cell.classList.add('loading');
+    try{
+      const blob = await fetchImageBlob(url);
+      if(!blob.type || !blob.type.startsWith('image/')){
+        throw new Error('not an image: ' + blob.type);
+      }
+      const dataUrl = await blobToDataUrl(blob);
+      p.images[idx] = dataUrl;
+      renderCanvas();
+    }catch(err){
+      console.error(err);
+      showToast('មិនអាចផ្ទុករូបពីអ៊ីនធឺណិតបានទេ');
+      if(cell) cell.classList.remove('loading');
+    }
+  }
+
+  async function fetchImageBlob(url){
+    try{
+      const res = await fetch(url, { mode:'cors', redirect:'follow' });
+      if(res.ok){
+        const blob = await res.blob();
+        if(blob.type.startsWith('image/')) return blob;
+      }
+    }catch(e){}
+    const proxies = [
+      u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+      u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+      u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u)
+    ];
+    for(const build of proxies){
+      try{
+        const res = await fetch(build(url), { mode:'cors' });
+        if(!res.ok) continue;
+        const blob = await res.blob();
+        if(blob.type.startsWith('image/')) return blob;
+      }catch(e){}
+    }
+    throw new Error('unable to load image from url');
+  }
+
+  function blobToDataUrl(blob){
+    return new Promise((resolve, reject)=>{
+      const reader = new FileReader();
+      reader.onload = ()=> resolve(reader.result);
+      reader.onerror = ()=> reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
   }
 
   function loadImageToCell(file, p, idx){

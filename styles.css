@@ -180,6 +180,11 @@
     font-size:12px; border:none;
   }
   .gallery-cell.has-img:hover .gallery-cell-remove{display:flex;}
+  .gallery-cell.loading::after{
+    content:'កំពុងផ្ទុក...'; position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.75); color:#666; font-size:12px;
+  }
   .gallery-cell input[type=file]{display:none;}
 
   /* --- cover canvas rendering inside editor (view/edit) --- */

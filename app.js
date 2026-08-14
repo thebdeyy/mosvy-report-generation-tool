@@ -84,8 +84,31 @@
     };
   }
 
+  const DEFAULT_CONTENT = '    នៅ ឯកឧត្តម ជា​ សុមេធី រដ្ឋមន្ត្រីក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា​ ';
+  const OLD_PLACEHOLDER = 'អត្ថបទខ្លឹមសារនៅទីនេះ...';
+
+  function ensureSalutation(text){
+    text = text || '';
+    const trimmed = text.trim();
+    if(!trimmed || trimmed === OLD_PLACEHOLDER) return DEFAULT_CONTENT;
+    if(text.trimStart().startsWith(DEFAULT_CONTENT.trim())) return text;
+    return text ? DEFAULT_CONTENT + '\n\n' + text : DEFAULT_CONTENT;
+  }
+
+  function renumberTitlePages(){
+    let n = 0;
+    state.pages.forEach(p=>{
+      if(p.type==='title'){
+        n++;
+        p.eventNum = `កម្មវិធីទី ${khmerDigits(String(n).padStart(2,'0'))} ៖`;
+      }
+    });
+  }
+
   function newTitlePage(){
-    return { type:'title', eventNum:'កម្មវិធីទី ០១ ៖', eventTitle:'ចំណងជើងព្រឹត្តិការណ៍', content:'    នៅ ឯកឧត្តម ជា​ សុមេធី រដ្ឋមន្ត្រីក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា​ ', date: todayKhmerLike() };
+    const n = (state ? state.pages.filter(p=>p.type==='title').length : 0) + 1;
+    const num = khmerDigits(String(n).padStart(2,'0'));
+    return { type:'title', eventNum:`កម្មវិធីទី ${num} ៖`, eventTitle:'ចំណងជើងព្រឹត្តិការណ៍', content:DEFAULT_CONTENT, date: todayKhmerLike() };
   }
   function newGalleryPage(){
     return { type:'gallery', date: todayKhmerLike(), images:new Array(8).fill(null) };
@@ -165,8 +188,10 @@
       row.querySelector('.p-del').addEventListener('click', (e)=>{
         e.stopPropagation();
         if(confirm('លុបទំព័រនេះ?')){
+          const wasTitle = state.pages[i].type==='title';
           state.pages.splice(i,1);
           if(activePageIndex>=state.pages.length) activePageIndex = state.pages.length-1;
+          if(wasTitle) renumberTitlePages();
           renderAll();
         }
       });
@@ -304,6 +329,7 @@
     setTimeout(autoResize, 0);
     if(document.fonts && document.fonts.ready) document.fonts.ready.then(autoResize);
 
+    p.content = ensureSalutation(p.content);
     const contentArea = document.createElement('textarea');
     contentArea.className='content-textarea';
     contentArea.value = p.content;
@@ -617,6 +643,7 @@
       row.querySelector('.dr-load').addEventListener('click', ()=>{
         state = d.data;
         activePageIndex = -1;
+        renumberTitlePages();
         modal.classList.remove('active');
         goToEditor();
         showToast('បានបើកឯកសារព្រាង');
@@ -728,7 +755,7 @@
     wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.flex='1';
     wrap.innerHTML = `
       <div class="eventtitle-input" style="white-space:pre-wrap;">${escapeHtml([p.eventNum,p.eventTitle].filter(Boolean).join(' '))}</div>
-      <div class="content-textarea" style="white-space:pre-wrap;">${escapeHtml(p.content)}</div>
+      <div class="content-textarea" style="white-space:pre-wrap;">${escapeHtml(ensureSalutation(p.content))}</div>
     `;
     return wrap;
   }

@@ -1694,48 +1694,36 @@
     btn.textContent = 'កំពុងបង្កើត...';
 
     const printArea = document.getElementById('print-area');
-    printArea.innerHTML='';
-    printArea.style.display='block';
-    printArea.style.position='fixed';
-    printArea.style.left='-99999px';
-    printArea.style.top='0';
-
-    // ensure Moul is loaded before rendering gradient text to canvas
-    if(document.fonts && document.fonts.ready) await document.fonts.ready;
-
-    // Build cover print page (A4 proportions using page-canvas width scale)
-    const MM_W = 210, MM_H = 297;
-    const PX_W = 794, PX_H = 1123; // ~96dpi A4
-
-    const coverPage = buildStaticCover(state.cover);
-    coverPage.style.width = PX_W+'px';
-    coverPage.style.height = PX_H+'px';
-    printArea.appendChild(coverPage);
-
-    state.pages.forEach((p, idx)=>{
-      const pageEl = document.createElement('div');
-      pageEl.className='page-canvas';
-      pageEl.style.width = PX_W+'px';
-      pageEl.style.height = PX_H+'px';
-      pageEl.appendChild(buildStaticHeader(p));
-      const body = document.createElement('div');
-      body.className='page-body';
-      if(p.type==='title'){
-        body.appendChild(buildStaticTitleBody(p));
-      } else {
-        body.appendChild(buildStaticGalleryBody(p));
-      }
-      pageEl.appendChild(body);
-      const footer = document.createElement('div');
-      footer.className='page-footer';
-      footer.textContent = khmerDigits(idx+1);
-      pageEl.appendChild(footer);
-      printArea.appendChild(pageEl);
-    });
-
-    await new Promise(r=>setTimeout(r, 60)); // allow layout/fonts
+    printArea.innerHTML = '';
+    printArea.style.display = 'block';
+    printArea.style.position = 'fixed';
+    printArea.style.left = '-99999px';
+    printArea.style.top = '0';
 
     try{
+      if(document.fonts && document.fonts.ready) await document.fonts.ready;
+
+      const coverPage = buildStaticCover(state.cover);
+      coverPage.style.width = PX_W+'px';
+      coverPage.style.height = PX_H+'px';
+      coverPage.style.overflow = 'hidden';
+      coverPage.style.boxShadow = 'none';
+      coverPage.classList.add('export-page');
+      printArea.appendChild(coverPage);
+
+      for(let idx=0; idx<state.pages.length; idx++){
+        const p = state.pages[idx];
+        if(p.type === 'title'){
+          await appendStaticTitlePages(printArea, p, idx);
+        }else{
+          const shell = createExportShell(p, khmerDigits(idx+1));
+          shell.body.appendChild(buildStaticGalleryBody(p));
+          printArea.appendChild(shell.pageEl);
+        }
+      }
+
+      await new Promise(r=>setTimeout(r, 100));
+
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({ unit:'mm', format:'a4', compress:true });
       const children = Array.from(printArea.children);

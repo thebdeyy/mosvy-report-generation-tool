@@ -1749,43 +1749,48 @@
     }
   }
 
-  function buildStaticHeader(p){
-    const header = document.createElement('div');
-    header.className='page-header';
-    header.innerHTML = `
-      <img class="page-header-logo" src="${MOSVY_LOGO}">
-      <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
-      <div class="page-header-date" style="width:auto;">${escapeHtml(p.date||'')}</div>
-    `;
-    return header;
-  }
-  function buildStaticTitleBody(p){
-    const wrap = document.createElement('div');
-    wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.flex='1';
-    wrap.innerHTML = `
-      <div class="eventtitle-input" style="white-space:pre-wrap;">${escapeHtml([p.eventNum,p.eventTitle].filter(Boolean).join(' '))}</div>
-      <div class="content-textarea" style="white-space:pre-wrap;">${escapeHtml(p.content)}</div>
-    `;
-    return wrap;
-  }
-  function buildStaticGalleryBody(p){
-    const grid = document.createElement('div');
-    grid.className='gallery-grid';
-    p.images.forEach(imgData=>{
-      const cell = document.createElement('div');
-      cell.className='gallery-cell' + (imgData ? ' has-img':'');
-      cell.style.cursor='default';
-      if(imgData){
-        const img = document.createElement('img');
-        img.src = imgData;
-        cell.appendChild(img);
-      } else {
-        cell.style.border='none';
-        cell.style.background='#fff';
+  // ---------------- Startup / restore ----------------
+  async function initApp(){
+    await initStorage();
+
+    let rec = null;
+    try{
+      rec = await storageGetWorking();
+    }catch(err){
+      console.error('restore failed', err);
+      showToast('មិនអាចស្តារឯកសារដែលបានរក្សាទុកបានទេ');
+    }
+
+    if(rec && rec.state){
+      try{
+        const wasLegacy = rec.state.schemaVersion == null;
+        state = migrateDocument(deepClone(rec.state));
+        currentDraftId = rec.currentDraftId || null;
+        currentDraftName = rec.currentDraftName || null;
+        activePageIndex = Number.isInteger(rec.activePageIndex) ? rec.activePageIndex : -1;
+        if(activePageIndex >= state.pages.length) activePageIndex = state.pages.length - 1;
+        if(activePageIndex < -1) activePageIndex = -1;
+        showEditor();
+        renderAll();
+        if(wasLegacy){
+          // Persist schemaVersion / one-time content migration immediately.
+          scheduleSave();
+        }else{
+          const savedDate = rec.savedAt ? new Date(rec.savedAt) : new Date();
+          setSaveStatus('saved', isNaN(savedDate.getTime()) ? new Date() : savedDate);
+          savedRevision = stateRevision;
+        }
+        return;
+      }catch(err){
+        console.error('restore document failed', err);
+        state = null;
+        showToast('ឯកសារដែលបានរក្សាទុកមានបញ្ហា មិនអាចបើកបានទេ');
       }
-      grid.appendChild(cell);
-    });
-    return grid;
+    }
+
+    state = null;
+    showCoverPicker();
+    setSaveStatus('idle');
   }
 
 })();

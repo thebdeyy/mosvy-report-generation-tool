@@ -33,7 +33,11 @@
   }
   .topbar-left{display:flex; align-items:center; gap:10px;}
   .topbar-title{font-weight:600; font-size:15px;}
-  .topbar-right{display:flex; align-items:center; gap:8px;}
+  .topbar-right{display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px;}
+  .save-status{font-size:12px; color:var(--editor-muted); min-width:118px; text-align:right; white-space:nowrap;}
+  .save-status.saving{color:#8a6d1d;}
+  .save-status.saved{color:var(--accent);}
+  .save-status.error{color:var(--danger); font-weight:600;}
   .btn{
     border:1px solid var(--editor-border); background:#fff; color:var(--editor-text);
     padding:8px 14px; border-radius:8px; font-size:13.5px; font-weight:500;

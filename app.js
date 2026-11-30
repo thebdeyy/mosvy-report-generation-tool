@@ -66,118 +66,591 @@
     });
   }
 
+  // ---------------- Shared constants / helpers ----------------
+  const SCHEMA_VERSION = 3;
+  const MONTHS = ['មករា','កុម្ភៈ','មីនា','មេសា','ឧសភា','មិថុនា','កក្កដា','សីហា','កញ្ញា','តុលា','វិច្ឆិកា','ធ្នូ'];
+  const DEFAULT_CONTENT = 'នៅ ឯកឧត្តម ជា​ សុមេធី រដ្ឋមន្ត្រីក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា​ ';
+  const OLD_PLACEHOLDER = 'អត្ថបទខ្លឹមសារនៅទីនេះ...';
+  const KHMER_RE = /[\u1780-\u17FF\u19E0-\u19FF]/;
+
+  function khmerDigits(str){
+    const digits = '០១២៣៤៥៦៧៨៩';
+    return String(str).replace(/[0-9]/g, ch => digits[+ch]);
+  }
+  function toAsciiDigits(str){
+    const digits = '០១២៣៤៥៦៧៨៩';
+    return String(str).replace(/[០-៩]/g, ch => String(digits.indexOf(ch)));
+  }
+  function hasKhmer(s){ return KHMER_RE.test(String(s || '')); }
+
+  // Insert U+200B at Khmer word boundaries for the export DOM only. The stored
+  // editor text is never mutated; html2canvas then has explicit break points.
+  function insertKhmerBreaks(text){
+    const src = String(text == null ? '' : text);
+    if(!src) return src;
+    if(typeof Intl === 'undefined' || !Intl.Segmenter) return src;
+    try{
+      const seg = new Intl.Segmenter('km', { granularity:'word' });
+      const parts = Array.from(seg.segment(src), s => s.segment);
+      let out = '';
+      for(let i=0;i<parts.length;i++){
+        const part = parts[i];
+        if(i>0){
+          const prev = parts[i-1];
+          const prevCh = prev.charAt(prev.length-1);
+          const nextCh = part.charAt(0);
+          const adjacentWs = !prevCh || !nextCh || /\s/.test(prevCh) || /\s/.test(nextCh) ||
+            prevCh === '\u200b' || nextCh === '\u200b';
+          if(!adjacentWs && (hasKhmer(prev) || hasKhmer(part))) out += '\u200b';
+        }
+        out += part;
+      }
+      return out;
+    }catch(e){ return src; }
+  }
+
+  function deepClone(obj){
+    if(obj == null) return obj;
+    try{ if(typeof structuredClone === 'function') return structuredClone(obj); }catch(e){}
+    try{ return JSON.parse(JSON.stringify(obj)); }catch(e){ return obj; }
+  }
+
+  function monthName(idx){
+    return (Number.isInteger(idx) && idx >= 0 && idx < 12) ? MONTHS[idx] : null;
+  }
+
   // ---------------- State ----------------
   let state = null;
+  let activePageIndex = -1;
+  let galleryActiveCell = 0;
+  let currentDraftId = null;
+  let currentDraftName = null;
+
+  function todayDateParts(){
+    const d = new Date();
+    return {
+      day: String(d.getDate()).padStart(2,'0'),
+      year: String(d.getFullYear()),
+      monthNum: d.getMonth()+1
+    };
+  }
 
   function newDocState(templateId){
     return {
+      schemaVersion: SCHEMA_VERSION,
       cover: {
-        templateId: templateId,
+        templateId: templateId || 'green',
         line1: 'ព្រះរាជាណាចក្រកម្ពុជា',
         line2: 'ជាតិ សាសនា ព្រះមហាក្សត្រ',
         subtitle: 'ក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា',
         box1: 'របាយការណ៍សកម្មភាព',
         box2: 'ឯកឧត្តមរដ្ឋមន្ត្រី ជា សុមេធី',
-        box3: 'ប្រចាំខែ'
+        month: new Date().getMonth()
       },
-      pages: [] // {type:'title'|'gallery', eventNum, eventTitle, content, date, images:[8]}
+      pages: []
     };
   }
 
-  const DEFAULT_CONTENT = '    នៅ ឯកឧត្តម ជា​ សុមេធី រដ្ឋមន្ត្រីក្រសួងសង្គមកិច្ច អតីតយុទ្ធជន និងយុវនីតិសម្បទា​ ';
-  const OLD_PLACEHOLDER = 'អត្ថបទខ្លឹមសារនៅទីនេះ...';
-
-  function migrateContentDefaults(){
-    const base = DEFAULT_CONTENT.trim();
-    state.pages.forEach(p=>{
-      if(p.type!=='title') return;
-      const t = (p.content||'').trim();
-      if(!t || t === OLD_PLACEHOLDER){ p.content = DEFAULT_CONTENT; return; }
-      if(!t.startsWith(base)) p.content = DEFAULT_CONTENT + '\n\n' + p.content;
-    });
+  function newTitlePage(){
+    const n = (state ? state.pages.filter(p=>p.type==='title').length : 0) + 1;
+    const num = khmerDigits(String(n).padStart(2,'0'));
+    return {
+      type:'title',
+      eventNum:`កម្មវិធីទី ${num} ៖`,
+      eventTitle:'ចំណងជើងព្រឹត្តិការណ៍',
+      content:DEFAULT_CONTENT,
+      date: todayDateParts()
+    };
+  }
+  function newGalleryPage(){
+    return { type:'gallery', date: todayDateParts(), images:new Array(8).fill(null) };
   }
 
   function renumberTitlePages(){
     let n = 0;
-    state.pages.forEach(p=>{
-      if(p.type==='title'){
+    (state && state.pages ? state.pages : []).forEach(p=>{
+      if(p.type === 'title'){
         n++;
         p.eventNum = `កម្មវិធីទី ${khmerDigits(String(n).padStart(2,'0'))} ៖`;
       }
     });
   }
 
-  function newTitlePage(){
-    const n = (state ? state.pages.filter(p=>p.type==='title').length : 0) + 1;
-    const num = khmerDigits(String(n).padStart(2,'0'));
-    return { type:'title', eventNum:`កម្មវិធីទី ${num} ៖`, eventTitle:'ចំណងជើងព្រឹត្តិការណ៍', content:DEFAULT_CONTENT, date: todayKhmerLike() };
-  }
-  function newGalleryPage(){
-    return { type:'gallery', date: todayKhmerLike(), images:new Array(8).fill(null) };
-  }
-  function todayKhmerLike(){
-    const d = new Date();
-    const dd = String(d.getDate()).padStart(2,'0');
-    const mm = String(d.getMonth()+1).padStart(2,'0');
-    const yy = d.getFullYear();
-    return khmerDigits(`${dd} / ${mm} / ${yy}`);
-  }
-  function khmerDigits(str){
-    const digits = '០១២៣៤៥៦៧៨៩';
-    return String(str).replace(/[0-9]/g, ch => digits[+ch]);
+  function headerMonthText(dateObj){
+    if(state && state.cover && Number.isInteger(state.cover.month)){
+      const name = monthName(state.cover.month);
+      if(name) return name;
+    }
+    const n = (dateObj && Number(dateObj.monthNum)) || (new Date().getMonth()+1);
+    return khmerDigits(String(n).padStart(2,'0'));
   }
 
-  // ---------------- Init cover picker ----------------
+  function formatPageDate(p){
+    const d = (p && p.date) || {};
+    if(d.raw && !d.day && !d.year) return d.raw;
+    const day = khmerDigits(d.day || '');
+    const year = khmerDigits(d.year || '');
+    return `${day} / ${headerMonthText(d)} / ${year}`;
+  }
+
+  // ---------------- Migrations ----------------
+  function migrateContentDefaults(doc){
+    const base = DEFAULT_CONTENT.trim();
+    (doc.pages || []).forEach(p=>{
+      if(p.type !== 'title') return;
+      let content = p.content == null ? '' : String(p.content);
+      if(/^[ \t]{4}/.test(content)) content = content.slice(4);
+      const t = content.trim();
+      if(!t || t === OLD_PLACEHOLDER){ p.content = DEFAULT_CONTENT; return; }
+      if(!t.startsWith(base)) content = DEFAULT_CONTENT + '\n\n' + content;
+      p.content = content;
+    });
+  }
+
+  function parseMonthNumber(text){
+    const ascii = toAsciiDigits(String(text || '')).trim();
+    const m = ascii.match(/^(\d{1,2})$/);
+    if(m){ const n = +m[1]; if(n >= 1 && n <= 12) return n; }
+    return null;
+  }
+
+  function migratePageDate(p){
+    if(typeof p.date === 'string'){
+      const raw = p.date;
+      const m = raw.match(/^\s*([0-9០-៩]{1,2})\s*\/\s*([^/]+?)\s*\/\s*([0-9០-៩]{2,4})\s*$/);
+      if(m){
+        const monthPart = m[2].trim();
+        p.date = {
+          day: toAsciiDigits(m[1]),
+          year: toAsciiDigits(m[3]),
+          monthNum: parseMonthNumber(monthPart)
+        };
+      }else{
+        p.date = { day:'', year:'', raw };
+      }
+    }
+    if(!p.date || typeof p.date !== 'object') p.date = todayDateParts();
+    if(p.date.day == null) p.date.day = '';
+    if(p.date.year == null) p.date.year = '';
+    if(p.date.monthNum == null){
+      const n = parseMonthNumber(p.date.month);
+      if(n) p.date.monthNum = n;
+    }
+  }
+
+  function migrateCoverMonth(cover, docSchema){
+    const hadMonth = Number.isInteger(cover.month) && cover.month >= 0 && cover.month < 12;
+    if(hadMonth) return;
+    const box3 = typeof cover.box3 === 'string' ? cover.box3 : '';
+    const idx = MONTHS.findIndex(name => box3.includes(name));
+    if(idx >= 0){ cover.month = idx; return; }
+    // Legacy drafts with no recognisable month: default to the current month.
+    cover.month = new Date().getMonth();
+  }
+
+  function migrateDocument(doc){
+    if(!doc || typeof doc !== 'object') return doc;
+    const legacy = doc.schemaVersion == null;
+    if(!doc.cover || typeof doc.cover !== 'object') doc.cover = newDocState('green').cover;
+    if(!Array.isArray(doc.pages)) doc.pages = [];
+
+    if(legacy) migrateContentDefaults(doc);
+    migrateCoverMonth(doc.cover, doc.schemaVersion);
+    doc.pages.forEach(p=>{
+      if(!p || typeof p !== 'object') return;
+      migratePageDate(p);
+      if(p.type === 'title'){
+        if(p.eventTitle == null) p.eventTitle = '';
+        if(p.eventNum == null) p.eventNum = '';
+      }
+      if(p.type === 'gallery' && !Array.isArray(p.images)) p.images = new Array(8).fill(null);
+    });
+    renumberTitlePagesFor(doc);
+    doc.schemaVersion = SCHEMA_VERSION;
+    return doc;
+  }
+
+  function renumberTitlePagesFor(doc){
+    let n = 0;
+    (doc.pages || []).forEach(p=>{
+      if(p && p.type === 'title'){
+        n++;
+        p.eventNum = `កម្មវិធីទី ${khmerDigits(String(n).padStart(2,'0'))} ៖`;
+      }
+    });
+  }
+
+  function titlePageNumber(page){
+    if(!state) return 0;
+    let n = 0;
+    for(const p of state.pages){
+      if(p.type === 'title'){
+        n++;
+        if(p === page) return n;
+      }
+    }
+    return 0;
+  }
+
+  // ---------------- Persistence (IndexedDB with localStorage fallback) ----------------
+  const DB_NAME = 'mosvy_report_builder';
+  const DB_VERSION = 1;
+  const STORE_WORKING = 'working';
+  const STORE_DRAFTS = 'drafts';
+  const STORE_META = 'meta';
+  const WORKING_ID = 'current';
+  const DRAFTS_KEY = 'mosvy_report_drafts_v1';
+  const WORKING_LS_KEY = 'mosvy_report_working_v1';
+  const META_LS_PREFIX = 'mosvy_report_meta_';
+  const MIGRATION_META = 'legacyDraftsMigrated';
+
+  let db = null;
+  let storageMode = 'idb';
+
+  function idbOpen(){
+    return new Promise((resolve, reject)=>{
+      if(typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
+      let req;
+      try{ req = indexedDB.open(DB_NAME, DB_VERSION); }catch(e){ return reject(e); }
+      req.onupgradeneeded = ()=>{
+        const d = req.result;
+        if(!d.objectStoreNames.contains(STORE_WORKING)) d.createObjectStore(STORE_WORKING, { keyPath:'id' });
+        if(!d.objectStoreNames.contains(STORE_DRAFTS)) d.createObjectStore(STORE_DRAFTS, { keyPath:'id' });
+        if(!d.objectStoreNames.contains(STORE_META)) d.createObjectStore(STORE_META, { keyPath:'key' });
+      };
+      req.onsuccess = ()=> resolve(req.result);
+      req.onerror = ()=> reject(req.error || new Error('IndexedDB open failed'));
+      req.onblocked = ()=> reject(new Error('IndexedDB blocked'));
+    });
+  }
+
+  function idbRequest(storeName, mode, op){
+    return new Promise((resolve, reject)=>{
+      if(!db) return reject(new Error('IndexedDB not open'));
+      let tx;
+      try{ tx = db.transaction(storeName, mode); }catch(e){ return reject(e); }
+      const store = tx.objectStore(storeName);
+      let req;
+      try{ req = op(store); }catch(e){ return reject(e); }
+      req.onsuccess = ()=> resolve(req.result);
+      req.onerror = ()=> reject(req.error || new Error('IndexedDB request failed'));
+      tx.onabort = ()=> reject(tx.error || new Error('IndexedDB transaction aborted'));
+    });
+  }
+
+  function lsRead(key, fallback){
+    try{
+      const raw = localStorage.getItem(key);
+      return raw == null ? fallback : JSON.parse(raw);
+    }catch(e){ return fallback; }
+  }
+  function lsWrite(key, value){ localStorage.setItem(key, JSON.stringify(value)); }
+
+  async function storageGetWorking(){
+    if(storageMode === 'idb') return await idbRequest(STORE_WORKING, 'readonly', s=>s.get(WORKING_ID));
+    return lsRead(WORKING_LS_KEY, null);
+  }
+  async function storagePutWorking(record){
+    if(storageMode === 'idb') return await idbRequest(STORE_WORKING, 'readwrite', s=>s.put(record));
+    lsWrite(WORKING_LS_KEY, record);
+  }
+  async function storageClearWorking(){
+    if(storageMode === 'idb') return await idbRequest(STORE_WORKING, 'readwrite', s=>s.delete(WORKING_ID));
+    try{ localStorage.removeItem(WORKING_LS_KEY); }catch(e){}
+  }
+
+  async function storageGetDrafts(){
+    if(storageMode === 'idb'){
+      const all = await idbRequest(STORE_DRAFTS, 'readonly', s=>s.getAll());
+      return Array.isArray(all) ? all : [];
+    }
+    const arr = lsRead(DRAFTS_KEY, []);
+    return Array.isArray(arr) ? arr : [];
+  }
+  async function storageGetDraft(id){
+    if(storageMode === 'idb') return await idbRequest(STORE_DRAFTS, 'readonly', s=>s.get(id));
+    const arr = lsRead(DRAFTS_KEY, []);
+    return (Array.isArray(arr) ? arr : []).find(d=>d.id===id) || null;
+  }
+  async function storagePutDraft(draft){
+    if(storageMode === 'idb') return await idbRequest(STORE_DRAFTS, 'readwrite', s=>s.put(draft));
+    const arr = lsRead(DRAFTS_KEY, []);
+    const list = Array.isArray(arr) ? arr : [];
+    const i = list.findIndex(d=>d.id===draft.id);
+    if(i >= 0) list[i] = draft; else list.push(draft);
+    lsWrite(DRAFTS_KEY, list);
+  }
+  async function storageDeleteDraft(id){
+    if(storageMode === 'idb') return await idbRequest(STORE_DRAFTS, 'readwrite', s=>s.delete(id));
+    const arr = lsRead(DRAFTS_KEY, []);
+    lsWrite(DRAFTS_KEY, (Array.isArray(arr) ? arr : []).filter(d=>d.id!==id));
+  }
+
+  async function storageGetMeta(key){
+    if(storageMode === 'idb'){
+      const rec = await idbRequest(STORE_META, 'readonly', s=>s.get(key));
+      return rec ? rec.value : null;
+    }
+    return lsRead(META_LS_PREFIX+key, null);
+  }
+  async function storageSetMeta(key, value){
+    if(storageMode === 'idb') return await idbRequest(STORE_META, 'readwrite', s=>s.put({ key, value }));
+    lsWrite(META_LS_PREFIX+key, value);
+  }
+
+  async function migrateLegacyDrafts(){
+    if(storageMode !== 'idb') return;
+    let old = [];
+    try{ old = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '[]') || []; }catch(e){ old = []; }
+    if(!Array.isArray(old) || old.length === 0) return;
+    const done = await storageGetMeta(MIGRATION_META);
+    if(done) return;
+    for(const d of old){
+      if(!d || !d.data) continue;
+      const id = d.id || ('legacy-' + Date.now() + '-' + Math.random().toString(36).slice(2,8));
+      const existing = await storageGetDraft(id);
+      if(existing) continue;
+      const migrated = migrateDocument(deepClone(d.data));
+      await storagePutDraft({
+        id,
+        name: d.name || 'ឯកសារ',
+        savedAt: d.savedAt || new Date().toISOString(),
+        data: migrated,
+        activePageIndex: Number.isInteger(d.activePageIndex) ? d.activePageIndex : -1
+      });
+    }
+    await storageSetMeta(MIGRATION_META, true);
+  }
+
+  async function initStorage(){
+    try{
+      db = await idbOpen();
+      storageMode = 'idb';
+    }catch(err){
+      storageMode = 'local';
+      console.warn('IndexedDB unavailable; using localStorage fallback.', err);
+    }
+    try{
+      if(navigator.storage && navigator.storage.persist){
+        navigator.storage.persist().catch(()=>{});
+      }
+    }catch(e){}
+    try{ await migrateLegacyDrafts(); }
+    catch(err){
+      console.error('legacy draft migration failed', err);
+      showToast('មិនអាចផ្ទេរឯកសារព្រាងចាស់បានទេ');
+    }
+  }
+
+  // ---------------- Autosave / save status ----------------
+  let saveTimer = null;
+  let stateRevision = 0;
+  let savedRevision = 0;
+  let saveChain = Promise.resolve();
+
+  function setSaveStatus(kind, when){
+    const el = document.getElementById('save-status');
+    if(!el) return;
+    el.classList.remove('saving','saved','error');
+    if(kind === 'saving'){
+      el.textContent = 'កំពុងរក្សាទុក…';
+      el.classList.add('saving');
+    }else if(kind === 'saved'){
+      const d = (when && !isNaN(when.getTime())) ? when : new Date();
+      const hh = String(d.getHours()).padStart(2,'0');
+      const mm = String(d.getMinutes()).padStart(2,'0');
+      el.textContent = 'បានរក្សាទុក ' + khmerDigits(hh + ':' + mm);
+      el.classList.add('saved');
+    }else if(kind === 'error'){
+      el.textContent = 'រក្សាទុកមិនបាន';
+      el.classList.add('error');
+    }else{
+      el.textContent = '';
+    }
+  }
+
+  function isQuotaError(err){
+    if(!err) return false;
+    const msg = String(err.message || '');
+    return err.name === 'QuotaExceededError' || err.code === 22 ||
+      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || /quota|exceeded/i.test(msg);
+  }
+
+  function scheduleSave(){
+    stateRevision++;
+    setSaveStatus('saving');
+    if(saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(()=>{ saveTimer = null; flushSave(); }, 600);
+  }
+
+  // Single mutation entry point used by every editor action.
+  function commit(){ scheduleSave(); }
+
+  function hasUnsavedChanges(){
+    return stateRevision > savedRevision || saveTimer != null;
+  }
+
+  function flushSave(){
+    if(saveTimer){ clearTimeout(saveTimer); saveTimer = null; }
+    const rev = stateRevision;
+    const snapshot = state ? deepClone(state) : null;
+    const pageIndex = activePageIndex;
+    const draftId = currentDraftId;
+    const draftName = currentDraftName;
+
+    saveChain = saveChain.then(async ()=>{
+      try{
+        if(!snapshot){
+          await storageClearWorking();
+        }else{
+          await storagePutWorking({
+            id: WORKING_ID,
+            state: snapshot,
+            activePageIndex: pageIndex,
+            currentDraftId: draftId,
+            currentDraftName: draftName,
+            savedAt: new Date().toISOString()
+          });
+        }
+        savedRevision = rev;
+        if(stateRevision === rev){
+          if(snapshot) setSaveStatus('saved', new Date());
+          else setSaveStatus('idle');
+        }else{
+          setSaveStatus('saving');
+        }
+      }catch(err){
+        if(isQuotaError(err)) console.warn('save failed: storage quota exceeded');
+        else console.error('save failed', err);
+        setSaveStatus('error');
+        showToast(isQuotaError(err)
+          ? 'រក្សាទុកមិនបាន៖ ទំហំផ្ទុកពេញ។ សូមលុបរូបភាព ឬឯកសារព្រាងមួយចំនួន។'
+          : 'រក្សាទុកមិនបាន៖ ' + (err && err.message ? err.message : 'មានបញ្ហាមិនស្គាល់'));
+      }
+    });
+    return saveChain;
+  }
+
+  async function saveNamedDraft(name, opts){
+    if(!state) throw new Error('no document');
+    const clean = String(name || '').trim() || currentDraftName || ('ឯកសារ ' + new Date().toLocaleString());
+    const drafts = await storageGetDrafts();
+    let existing = null;
+    if(currentDraftId && clean === currentDraftName){
+      existing = drafts.find(d=>d.id === currentDraftId) || null;
+    }
+    if(!existing) existing = drafts.find(d=>d.name === clean) || null;
+    const id = existing ? existing.id : ('draft-' + Date.now() + '-' + Math.random().toString(36).slice(2,8));
+    const draft = {
+      id,
+      name: clean,
+      savedAt: new Date().toISOString(),
+      data: deepClone(state),
+      activePageIndex
+    };
+    await storagePutDraft(draft);
+    currentDraftId = id;
+    currentDraftName = clean;
+    scheduleSave();
+    if(!opts || !opts.silent) showToast('បានរក្សាទុកជាឯកសារព្រាង');
+    return draft;
+  }
+
+  async function renameDraft(id, newName){
+    const clean = String(newName || '').trim();
+    if(!clean) return false;
+    const d = await storageGetDraft(id);
+    if(!d) return false;
+    d.name = clean;
+    await storagePutDraft(d);
+    if(currentDraftId === id){
+      currentDraftName = clean;
+      scheduleSave();
+    }
+    return true;
+  }
+
+  async function deleteDraft(id){
+    await storageDeleteDraft(id);
+    if(currentDraftId === id){
+      currentDraftId = null;
+      currentDraftName = null;
+      scheduleSave();
+    }
+  }
+
+  async function saveNow(showMessage){
+    if(state && currentDraftId){
+      try{ await saveNamedDraft(currentDraftName || 'ឯកសារ', { silent:true }); }
+      catch(err){ console.error('named draft save failed', err); }
+    }
+    await flushSave();
+    if(showMessage){
+      showToast(state ? 'បានរក្សាទុក' : 'មិនមានឯកសារត្រូវរក្សាទុក');
+    }
+  }
+
+  // ---------------- UI shell / cover picker ----------------
   const coverGrid = document.getElementById('cover-grid');
   COVER_TEMPLATES.forEach(t=>{
     const el = document.createElement('div');
-    el.className='cover-choice';
+    el.className = 'cover-choice';
     const thumb = document.createElement('div');
-    thumb.className='cover-thumb';
+    thumb.className = 'cover-thumb';
     thumb.style.backgroundImage = t.bg;
     const name = document.createElement('div');
-    name.className='cover-choice-name';
+    name.className = 'cover-choice-name';
     name.textContent = t.name;
     el.appendChild(thumb);
     el.appendChild(name);
     el.addEventListener('click', ()=>{
       state = newDocState(t.id);
-      goToEditor();
+      currentDraftId = null;
+      currentDraftName = null;
+      activePageIndex = -1;
+      showEditor();
+      renderAll();
+      commit();
     });
     coverGrid.appendChild(el);
   });
 
-  // ---------------- Screen switching ----------------
-  function goToEditor(){
+  function showEditor(){
     document.getElementById('screen-cover').classList.remove('active');
     document.getElementById('screen-editor').classList.add('active');
-    document.getElementById('topbar-editor-actions').style.display='flex';
-    activePageIndex = -1; // -1 = cover selected
-    renderAll();
+    document.getElementById('topbar-editor-actions').style.display = 'flex';
   }
-  function goToCoverSelect(){
+  function showCoverPicker(){
     document.getElementById('screen-editor').classList.remove('active');
     document.getElementById('screen-cover').classList.add('active');
-    document.getElementById('topbar-editor-actions').style.display='none';
+    document.getElementById('topbar-editor-actions').style.display = 'none';
   }
 
-  let activePageIndex = -1;
-  let galleryActiveCell = 0;
+  function escapeHtml(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
 
-  // ---------------- Sidebar rendering ----------------
+  // ---------------- Sidebar ----------------
   const sidebarCoverItem = document.getElementById('sidebar-cover-item');
   const pageListEl = document.getElementById('page-list');
+  const canvasWrap = document.getElementById('canvas-wrap');
+  let overflowNotified = false;
 
-  sidebarCoverItem.addEventListener('click', ()=>{ activePageIndex=-1; renderAll(); });
+  sidebarCoverItem.addEventListener('click', ()=>{
+    activePageIndex = -1;
+    renderAll();
+    commit();
+  });
 
   function renderSidebar(){
-    sidebarCoverItem.classList.toggle('active', activePageIndex===-1);
-    sidebarCoverItem.style.background = activePageIndex===-1 ? '#eaf3ee' : '';
-    pageListEl.innerHTML='';
+    if(!state) return;
+    sidebarCoverItem.classList.toggle('active', activePageIndex === -1);
+    sidebarCoverItem.style.background = activePageIndex === -1 ? '#eaf3ee' : '';
+    pageListEl.innerHTML = '';
     state.pages.forEach((p,i)=>{
       const row = document.createElement('div');
-      row.className = 'page-item' + (activePageIndex===i ? ' active':'');
-      const label = p.type==='title' ? (p.eventTitle || 'ទំព័រចំណងជើង') : `ទំព័ររូបភាព`;
+      row.className = 'page-item' + (activePageIndex === i ? ' active' : '');
+      const label = p.type === 'title' ? (p.eventTitle || 'ទំព័រចំណងជើង') : 'ទំព័ររូបភាព';
       row.innerHTML = `
         <div class="p-icon">${i+1}</div>
         <div class="p-label">${escapeHtml(label)}</div>
@@ -185,195 +658,296 @@
       `;
       row.addEventListener('click', (e)=>{
         if(e.target.classList.contains('p-del')) return;
-        activePageIndex = i; renderAll();
+        activePageIndex = i;
+        renderAll();
+        commit();
       });
       row.querySelector('.p-del').addEventListener('click', (e)=>{
         e.stopPropagation();
         if(confirm('លុបទំព័រនេះ?')){
-          const wasTitle = state.pages[i].type==='title';
+          const wasTitle = state.pages[i].type === 'title';
           state.pages.splice(i,1);
-          if(activePageIndex>=state.pages.length) activePageIndex = state.pages.length-1;
+          if(activePageIndex >= state.pages.length) activePageIndex = state.pages.length - 1;
           if(wasTitle) renumberTitlePages();
           renderAll();
+          commit();
         }
       });
       pageListEl.appendChild(row);
     });
   }
 
-  function escapeHtml(s){
-    return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
+  function syncSidebarLabel(){ renderSidebar(); }
 
-  // ---------------- Add page buttons ----------------
+  // ---------------- Add pages ----------------
   document.getElementById('btn-add-title').addEventListener('click', ()=>{
+    if(!state) return;
     state.pages.push(newTitlePage());
-    activePageIndex = state.pages.length-1;
+    activePageIndex = state.pages.length - 1;
+    renumberTitlePages();
     renderAll();
+    commit();
   });
   document.getElementById('btn-add-gallery').addEventListener('click', ()=>{
+    if(!state) return;
     state.pages.push(newGalleryPage());
-    activePageIndex = state.pages.length-1;
+    activePageIndex = state.pages.length - 1;
     renderAll();
+    commit();
   });
 
   document.addEventListener('paste', (e)=>{
     const p = state && state.pages[activePageIndex];
-    if(!p || p.type!=='gallery') return;
+    if(!p || p.type !== 'gallery') return;
     const items = e.clipboardData && e.clipboardData.items;
     if(!items) return;
     for(const item of items){
-      if(item.kind==='file' && item.type.startsWith('image/')){
+      if(item.kind === 'file' && item.type.startsWith('image/')){
         const f = item.getAsFile();
         if(f){
           e.preventDefault();
           const idx = (galleryActiveCell >= 0 && galleryActiveCell < 8) ? galleryActiveCell : 0;
-          loadImageToCell(f, p, idx);
+          const cell = canvasWrap.querySelectorAll('.gallery-cell')[idx];
+          loadImageToCell(f, p, idx, cell);
           return;
         }
       }
     }
   });
 
-  // ---------------- Canvas rendering ----------------
-  const canvasWrap = document.getElementById('canvas-wrap');
-
+  // ---------------- Canvas ----------------
   function pageNumberFor(index){
-    // page number counts only the "pages" array (title/gallery), 1-indexed
     return khmerDigits(index+1);
   }
 
   function renderAll(){
+    if(!state) return;
     renderSidebar();
     renderCanvas();
   }
 
   function renderCanvas(){
-    canvasWrap.innerHTML='';
+    if(!state) return;
+    canvasWrap.innerHTML = '';
+    overflowNotified = false;
 
     if(activePageIndex === -1){
       canvasWrap.appendChild(buildCoverCanvas(state.cover));
       return;
     }
 
-    if(state.pages.length===0){
+    if(state.pages.length === 0){
       const empty = document.createElement('div');
-      empty.className='empty-doc';
+      empty.className = 'empty-doc';
       empty.innerHTML = `<div>មិនទាន់មានទំព័រនៅឡើយទេ។ ចុច "បញ្ចូលទំព័រចំណងជើង" ឬ "បញ្ចូលទំព័ររូបភាព" នៅខាងឆ្វេង។</div>`;
       canvasWrap.appendChild(empty);
       return;
     }
 
+    if(activePageIndex < 0 || activePageIndex >= state.pages.length){
+      activePageIndex = state.pages.length - 1;
+    }
     const p = state.pages[activePageIndex];
-    if(!p){ activePageIndex = state.pages.length-1; return renderCanvas(); }
+    if(!p) return;
 
     const pageEl = document.createElement('div');
-    pageEl.className='page-canvas';
-
-    // header
+    pageEl.className = 'page-canvas';
     pageEl.appendChild(buildPageHeader(p, activePageIndex));
 
-    // body
     const body = document.createElement('div');
-    body.className='page-body';
-    if(p.type==='title'){
+    body.className = 'page-body';
+    if(p.type === 'title'){
       body.appendChild(buildTitlePageBody(p));
-    } else {
+    }else{
       body.appendChild(buildGalleryPageBody(p));
     }
     pageEl.appendChild(body);
 
-    // footer (page number)
     const footer = document.createElement('div');
-    footer.className='page-footer';
+    footer.className = 'page-footer';
     footer.textContent = pageNumberFor(activePageIndex);
     pageEl.appendChild(footer);
 
     canvasWrap.appendChild(pageEl);
   }
 
+  // ---------------- Page header / date ----------------
+  function bindDatePart(input, setter, maxLen){
+    input.addEventListener('input', ()=>{
+      const raw = input.value;
+      const caret = input.selectionStart == null ? raw.length : input.selectionStart;
+      const digitsBefore = toAsciiDigits(raw.slice(0, caret)).replace(/[^0-9]/g, '').length;
+      const digits = toAsciiDigits(raw).replace(/[^0-9]/g, '').slice(0, maxLen);
+      setter(digits);
+      input.value = khmerDigits(digits);
+      const pos = Math.min(digits.length, digitsBefore);
+      try{ input.setSelectionRange(pos, pos); }catch(e){}
+      commit();
+    });
+  }
+
   function buildPageHeader(p, index){
     const header = document.createElement('div');
-    header.className='page-header';
+    header.className = 'page-header';
+    const d = p.date || {};
+    const rawMode = d.raw && !d.day && !d.year;
+    const dateHtml = rawMode
+      ? `<input class="page-header-date-raw" value="${escapeHtml(d.raw)}" aria-label="កាលបរិច្ឆេទ">`
+      : `<input class="phd-day" value="${escapeHtml(khmerDigits(d.day || ''))}" inputmode="numeric" maxlength="2" aria-label="ថ្ងៃ">
+         <span class="phd-sep">/</span>
+         <span class="phd-month">${escapeHtml(headerMonthText(d))}</span>
+         <span class="phd-sep">/</span>
+         <input class="phd-year" value="${escapeHtml(khmerDigits(d.year || ''))}" inputmode="numeric" maxlength="4" aria-label="ឆ្នាំ">`;
     header.innerHTML = `
       <img class="page-header-logo" src="${MOSVY_LOGO}">
       <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
-      <input class="page-header-date" value="${escapeHtml(p.date||'')}">
+      <div class="page-header-date">${dateHtml}</div>
     `;
-    const dateInput = header.querySelector('.page-header-date');
-    dateInput.addEventListener('input', (e)=>{
-      const selStart = e.target.selectionStart;
-      const selEnd = e.target.selectionEnd;
-      p.date = khmerDigits(e.target.value);
-      e.target.value = p.date;
-      try{ e.target.setSelectionRange(selStart, selEnd); }catch(err){}
-    });
+    if(rawMode){
+      const rawInput = header.querySelector('.page-header-date-raw');
+      rawInput.addEventListener('input', e=>{ p.date.raw = e.target.value; commit(); });
+    }else{
+      const dayInput = header.querySelector('.phd-day');
+      const yearInput = header.querySelector('.phd-year');
+      bindDatePart(dayInput, v=>{ p.date.day = v; }, 2);
+      bindDatePart(yearInput, v=>{ p.date.year = v; }, 4);
+    }
     return header;
+  }
+
+  // ---------------- Title page body ----------------
+  function autoResizeTextarea(el){
+    if(!el || !document.body.contains(el)) return;
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + 'px';
+  }
+
+  function updateTitleOverflow(pageEl, titleLine, contentArea){
+    if(!pageEl || !document.body.contains(pageEl)) return;
+    const old = pageEl.querySelector('.page-overflow-badge');
+    if(old) old.remove();
+    pageEl.classList.remove('content-overflow');
+
+    const header = pageEl.querySelector('.page-header');
+    const footer = pageEl.querySelector('.page-footer');
+    const body = pageEl.querySelector('.page-body');
+    if(!header || !footer || !body || !contentArea) return;
+
+    const bodyStyle = getComputedStyle(body);
+    const padTop = parseFloat(bodyStyle.paddingTop) || 0;
+    const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
+    const titleStyle = getComputedStyle(titleLine);
+    const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
+    const available = 1123 - header.offsetHeight - footer.offsetHeight - padTop - padBottom - titleH - 8;
+    const natural = contentArea.scrollHeight;
+
+    if(natural > available + 1){
+      pageEl.classList.add('content-overflow');
+      const pages = Math.max(2, Math.ceil(natural / Math.max(1, available)));
+      const badge = document.createElement('div');
+      badge.className = 'page-overflow-badge';
+      badge.textContent = `អត្ថបទលើសពីទំហំទំព័រ · ប្រហែល ${khmerDigits(String(pages))} ទំព័រ`;
+      pageEl.appendChild(badge);
+      if(!overflowNotified){
+        overflowNotified = true;
+        showToast('អត្ថបទលើសពីទំហំទំព័រ។ PDF នឹងបន្តទៅទំព័របន្ទាប់ដោយស្វ័យប្រវត្តិ។');
+      }
+    }else{
+      overflowNotified = false;
+    }
   }
 
   function buildTitlePageBody(p){
     const wrap = document.createElement('div');
-    wrap.style.display='flex'; wrap.style.flexDirection='column'; wrap.style.flex='1';
+    wrap.className = 'title-body';
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.flex = '1';
 
-    const titleArea = document.createElement('textarea');
-    titleArea.className='eventtitle-input';
-    titleArea.rows=2;
-    titleArea.value = [p.eventNum, p.eventTitle].filter(Boolean).join(' ') || '';
-    const autoResize = ()=>{
-      if(!titleArea.scrollHeight) return;
-      titleArea.style.height='auto';
-      titleArea.style.height = titleArea.scrollHeight+'px';
-    };
-    titleArea.addEventListener('input', e=>{
-      const val = e.target.value;
-      const m = val.match(/^([^៖:]*[៖:])\s*([\s\S]*)$/);
-      if(m){ p.eventNum = m[1].trim(); p.eventTitle = m[2].trim(); }
-      else { p.eventNum = ''; p.eventTitle = val.trim(); }
-      syncSidebarLabel(); autoResize();
+    const titleLine = document.createElement('div');
+    titleLine.className = 'eventtitle-input';
+    const prefix = document.createElement('span');
+    prefix.className = 'eventtitle-prefix';
+    prefix.textContent = p.eventNum || '';
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'eventtitle-title';
+    titleSpan.contentEditable = 'true';
+    titleSpan.setAttribute('role', 'textbox');
+    titleSpan.setAttribute('aria-label', 'ចំណងជើងព្រឹត្តិការណ៍');
+    titleSpan.setAttribute('aria-multiline', 'false');
+    titleSpan.dataset.placeholder = 'ចំណងជើងព្រឹត្តិការណ៍';
+    titleSpan.textContent = p.eventTitle || '';
+    titleLine.appendChild(prefix);
+    titleLine.appendChild(document.createTextNode(' '));
+    titleLine.appendChild(titleSpan);
+
+    titleSpan.addEventListener('keydown', e=>{
+      if(e.key === 'Enter'){ e.preventDefault(); titleSpan.blur(); }
     });
-    setTimeout(autoResize, 0);
-    if(document.fonts && document.fonts.ready) document.fonts.ready.then(autoResize);
+    titleSpan.addEventListener('paste', e=>{
+      e.preventDefault();
+      const text = ((e.clipboardData || window.clipboardData).getData('text/plain') || '').replace(/\r?\n+/g, ' ');
+      document.execCommand('insertText', false, text);
+    });
+    titleSpan.addEventListener('input', ()=>{
+      p.eventTitle = (titleSpan.textContent || '').replace(/\r?\n+/g, ' ');
+      syncSidebarLabel();
+      commit();
+    });
 
     const contentArea = document.createElement('textarea');
-    contentArea.className='content-textarea';
-    contentArea.value = p.content;
-    contentArea.addEventListener('input', e=>{ p.content = e.target.value; });
+    contentArea.className = 'content-textarea';
+    contentArea.value = p.content || '';
+    contentArea.rows = 1;
+    const layout = ()=>{
+      autoResizeTextarea(contentArea);
+      updateTitleOverflow(wrap.closest('.page-canvas'), titleLine, contentArea);
+    };
+    contentArea.addEventListener('input', e=>{
+      p.content = e.target.value;
+      layout();
+      commit();
+    });
 
-    wrap.appendChild(titleArea);
+    wrap.appendChild(titleLine);
     wrap.appendChild(contentArea);
+    setTimeout(layout, 0);
+    if(document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+
     return wrap;
   }
 
-  function syncSidebarLabel(){ renderSidebar(); }
-
+  // ---------------- Gallery page body ----------------
   function buildGalleryPageBody(p){
     const grid = document.createElement('div');
-    grid.className='gallery-grid';
+    grid.className = 'gallery-grid';
+    if(!Array.isArray(p.images)) p.images = new Array(8).fill(null);
 
     p.images.forEach((imgData, idx)=>{
       const cell = document.createElement('div');
-      cell.className='gallery-cell' + (imgData ? ' has-img':'');
+      cell.className = 'gallery-cell' + (imgData ? ' has-img' : '');
 
       const fileInput = document.createElement('input');
-      fileInput.type='file';
-      fileInput.accept='image/*';
+      fileInput.type = 'file';
+      fileInput.accept = 'image/*';
 
       if(imgData){
         const img = document.createElement('img');
         img.src = imgData;
         cell.appendChild(img);
         const rm = document.createElement('button');
-        rm.className='gallery-cell-remove';
-        rm.innerHTML='&times;';
+        rm.className = 'gallery-cell-remove';
+        rm.innerHTML = '&times;';
         rm.addEventListener('click', (e)=>{
           e.stopPropagation();
-          p.images[idx]=null;
+          p.images[idx] = null;
           renderCanvas();
+          commit();
         });
         cell.appendChild(rm);
-      } else {
+      }else{
         const ph = document.createElement('div');
-        ph.className='gallery-cell-placeholder';
+        ph.className = 'gallery-cell-placeholder';
         ph.innerHTML = `<div>+</div><div>ដាក់ ឬចុចដើម្បីបញ្ចូលរូបភាព</div>`;
         cell.appendChild(ph);
       }
@@ -382,19 +956,19 @@
       cell.addEventListener('click', ()=>{ galleryActiveCell = idx; fileInput.click(); });
       fileInput.addEventListener('change', (e)=>{
         const file = e.target.files[0];
-        if(file) loadImageToCell(file, p, idx);
+        if(file) loadImageToCell(file, p, idx, cell);
       });
-      cell.addEventListener('dragover', (e)=>{ e.preventDefault(); e.dataTransfer.dropEffect='copy'; cell.classList.add('dragover'); });
+      cell.addEventListener('dragover', (e)=>{ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; cell.classList.add('dragover'); });
       cell.addEventListener('dragleave', ()=> cell.classList.remove('dragover'));
       cell.addEventListener('drop', async (e)=>{
         e.preventDefault(); cell.classList.remove('dragover'); galleryActiveCell = idx;
         const file = e.dataTransfer.files && e.dataTransfer.files[0];
-        if(file){ loadImageToCell(file, p, idx); return; }
+        if(file){ loadImageToCell(file, p, idx, cell); return; }
         if(e.dataTransfer.items){
           for(const item of e.dataTransfer.items){
-            if(item.kind==='file'){
+            if(item.kind === 'file'){
               const f = item.getAsFile && item.getAsFile();
-              if(f){ loadImageToCell(f, p, idx); return; }
+              if(f){ loadImageToCell(f, p, idx, cell); return; }
             }
           }
         }
@@ -424,19 +998,67 @@
     return null;
   }
 
-  async function loadImageFromUrl(url, p, idx, cell){
+  function blobToDataUrl(blob){
+    return new Promise((resolve, reject)=>{
+      const reader = new FileReader();
+      reader.onload = ()=> resolve(reader.result);
+      reader.onerror = ()=> reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function loadImageElement(src){
+    return new Promise((resolve, reject)=>{
+      const img = new Image();
+      img.onload = ()=> resolve(img);
+      img.onerror = ()=> reject(new Error('image load failed'));
+      img.src = src;
+    });
+  }
+
+  async function compressImageDataUrl(dataUrl, maxSide, quality){
+    const img = await loadImageElement(dataUrl);
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if(!w || !h) return dataUrl;
+    const scale = Math.min(1, (maxSide || 1600) / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * scale));
+    const ch = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, cw, ch);
+
+    let keepPng = false;
+    try{
+      const data = ctx.getImageData(0, 0, cw, ch).data;
+      for(let i=3;i<data.length;i+=4){
+        if(data[i] < 250){ keepPng = true; break; }
+      }
+    }catch(e){
+      keepPng = true; // tainted/unsupported source: preserve transparency with PNG
+    }
+    const out = keepPng
+      ? canvas.toDataURL('image/png')
+      : canvas.toDataURL('image/jpeg', quality || 0.85);
+    // Opaque images always become JPEG; transparent images may keep the
+    // original PNG when re-encoding would only make it larger.
+    if(keepPng && scale >= 1 && out.length > dataUrl.length) return dataUrl;
+    return out;
+  }
+
+  async function loadImageToCell(file, p, idx, cell){
     if(cell) cell.classList.add('loading');
     try{
-      const blob = await fetchImageBlob(url);
-      if(!blob.type || !blob.type.startsWith('image/')){
-        throw new Error('not an image: ' + blob.type);
-      }
-      const dataUrl = await blobToDataUrl(blob);
-      p.images[idx] = dataUrl;
+      const raw = await blobToDataUrl(file);
+      const compressed = await compressImageDataUrl(raw, 1600, 0.85);
+      p.images[idx] = compressed;
       renderCanvas();
+      commit();
     }catch(err){
       console.error(err);
-      showToast('មិនអាចផ្ទុករូបពីអ៊ីនធឺណិតបានទេ');
+      showToast('មិនអាចបញ្ចូលរូបភាពបានទេ');
       if(cell) cell.classList.remove('loading');
     }
   }
@@ -465,29 +1087,31 @@
     throw new Error('unable to load image from url');
   }
 
-  function blobToDataUrl(blob){
-    return new Promise((resolve, reject)=>{
-      const reader = new FileReader();
-      reader.onload = ()=> resolve(reader.result);
-      reader.onerror = ()=> reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  function loadImageToCell(file, p, idx){
-    const reader = new FileReader();
-    reader.onload = (e)=>{
-      p.images[idx] = e.target.result;
+  async function loadImageFromUrl(url, p, idx, cell){
+    if(cell) cell.classList.add('loading');
+    try{
+      const blob = await fetchImageBlob(url);
+      if(!blob.type || !blob.type.startsWith('image/')) throw new Error('not an image: ' + blob.type);
+      const raw = await blobToDataUrl(blob);
+      const compressed = await compressImageDataUrl(raw, 1600, 0.85);
+      p.images[idx] = compressed;
       renderCanvas();
-    };
-    reader.readAsDataURL(file);
+      commit();
+    }catch(err){
+      console.error(err);
+      showToast('មិនអាចផ្ទុករូបពីអ៊ីនធឺណិតបានទេ');
+      if(cell) cell.classList.remove('loading');
+    }
   }
 
+  // ---------------- Cover canvas ----------------
   function buildCoverCanvas(cover){
-    const tmpl = COVER_TEMPLATES.find(t=>t.id===cover.templateId) || COVER_TEMPLATES[0];
+    const tmpl = COVER_TEMPLATES.find(t=>t.id === cover.templateId) || COVER_TEMPLATES[0];
     const el = document.createElement('div');
-    el.className='cover-canvas';
+    el.className = 'cover-canvas';
     el.style.backgroundImage = tmpl.bg;
+    const monthVal = Number.isInteger(cover.month) ? cover.month : '';
+    const options = MONTHS.map((m,i)=>`<option value="${i}"${monthVal === i ? ' selected' : ''}>${m}</option>`).join('');
     el.innerHTML = `
       <input class="cv-line1" value="${escapeHtml(cover.line1)}">
       <input class="cv-line2" value="${escapeHtml(cover.line2)}">
@@ -495,26 +1119,497 @@
       <img class="cv-logo" src="${MOSVY_LOGO}">
       <input class="cv-subtitle" value="${escapeHtml(cover.subtitle)}">
       <div class="cv-box">
-        <input class="cv-boxline" value="${escapeHtml(cover.box1)}">
-        <input class="cv-boxline" value="${escapeHtml(cover.box2)}">
-        <input class="cv-boxline" value="${escapeHtml(cover.box3)}">
+        <input class="cv-boxline cv-box1" value="${escapeHtml(cover.box1)}">
+        <input class="cv-boxline cv-box2" value="${escapeHtml(cover.box2)}">
+        <div class="cv-month-row">
+          <span class="cv-month-label">ប្រចាំខែ</span>
+          <select class="cv-month-select" aria-label="ខែ">
+            <option value=""${monthVal === '' ? ' selected' : ''}>ជ្រើសរើសខែ</option>
+            ${options}
+          </select>
+        </div>
       </div>
     `;
     appendCoverDecor(el, tmpl);
-    const [l1,l2,sub] = [el.querySelector('.cv-line1'), el.querySelector('.cv-line2'), el.querySelector('.cv-subtitle')];
-    l1.addEventListener('input', e=> cover.line1=e.target.value);
-    l2.addEventListener('input', e=> cover.line2=e.target.value);
-    sub.addEventListener('input', e=> cover.subtitle=e.target.value);
-    const boxLines = el.querySelectorAll('.cv-boxline');
-    boxLines[0].addEventListener('input', e=> cover.box1=e.target.value);
-    boxLines[1].addEventListener('input', e=> cover.box2=e.target.value);
-    boxLines[2].addEventListener('input', e=> cover.box3=e.target.value);
+
+    const l1 = el.querySelector('.cv-line1');
+    const l2 = el.querySelector('.cv-line2');
+    const sub = el.querySelector('.cv-subtitle');
+    const box1 = el.querySelector('.cv-box1');
+    const box2 = el.querySelector('.cv-box2');
+    l1.addEventListener('input', e=>{ cover.line1 = e.target.value; commit(); });
+    l2.addEventListener('input', e=>{ cover.line2 = e.target.value; commit(); });
+    sub.addEventListener('input', e=>{ cover.subtitle = e.target.value; commit(); });
+    box1.addEventListener('input', e=>{ cover.box1 = e.target.value; commit(); });
+    box2.addEventListener('input', e=>{ cover.box2 = e.target.value; commit(); });
+    const monthSelect = el.querySelector('.cv-month-select');
+    monthSelect.addEventListener('change', e=>{
+      cover.month = e.target.value === '' ? null : Number(e.target.value);
+      renderAll();
+      commit();
+    });
     return el;
   }
 
-  // Renders a cover text line to a data-URL PNG with a gold->white gradient
-  // and a subtle drop shadow, so html2canvas (which can't clip backgrounds to
-  // text) still exports the effect correctly while keeping the Moul webfont.
+  // ---------------- Toast / drafts modal ----------------
+  let toastTimer = null;
+  function showToast(msg){
+    const t = document.getElementById('toast');
+    if(!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    if(toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=> t.classList.remove('show'), 2600);
+  }
+
+  const modal = document.getElementById('drafts-modal');
+  document.getElementById('btn-open-drafts').addEventListener('click', openDraftsModal);
+  document.getElementById('btn-open-drafts-cover').addEventListener('click', openDraftsModal);
+  document.getElementById('btn-close-modal').addEventListener('click', ()=> modal.classList.remove('active'));
+  document.getElementById('btn-save-draft').addEventListener('click', ()=>{
+    openDraftsModal();
+    const input = document.getElementById('draft-name-input');
+    if(input) input.focus();
+  });
+
+  async function openDraftsModal(){
+    modal.classList.add('active');
+    const input = document.getElementById('draft-name-input');
+    if(input) input.value = currentDraftName || '';
+    await renderDraftList();
+  }
+
+  document.getElementById('btn-confirm-save').addEventListener('click', async ()=>{
+    if(!state){ showToast('មិនមានឯកសារត្រូវរក្សាទុកទេ'); return; }
+    const saveBtn = document.getElementById('btn-confirm-save');
+    if(saveBtn.disabled) return;
+    saveBtn.disabled = true;
+    const nameInput = document.getElementById('draft-name-input');
+    const name = nameInput.value.trim() || currentDraftName || ('ឯកសារ ' + new Date().toLocaleString());
+    try{
+      await saveNamedDraft(name);
+      nameInput.value = '';
+      await renderDraftList();
+      await flushSave();
+    }catch(err){
+      if(isQuotaError(err)) console.warn('draft save failed: storage quota exceeded');
+      else console.error(err);
+      showToast(isQuotaError(err)
+        ? 'រក្សាទុកមិនបាន៖ ទំហំផ្ទុកពេញ។ សូមលុបរូបភាព ឬឯកសារព្រាងមួយចំនួន។'
+        : 'រក្សាទុកមិនបាន៖ ' + (err && err.message ? err.message : 'មានបញ្ហាមិនស្គាល់'));
+    }finally{
+      saveBtn.disabled = false;
+    }
+  });
+
+  async function renderDraftList(){
+    const listEl = document.getElementById('draft-list');
+    if(!listEl) return;
+    let drafts = [];
+    try{ drafts = await storageGetDrafts(); }
+    catch(err){
+      console.error(err);
+      listEl.innerHTML = `<div style="font-size:13px;color:var(--danger);padding:10px 2px;">មិនអាចអានឯកសារព្រាងបានទេ</div>`;
+      return;
+    }
+    if(drafts.length === 0){
+      listEl.innerHTML = `<div style="font-size:13px;color:var(--editor-muted);padding:10px 2px;">មិនទាន់មានឯកសារព្រាងទេ។</div>`;
+      return;
+    }
+    listEl.innerHTML = '';
+    drafts.slice().reverse().forEach(d=>{
+      const row = document.createElement('div');
+      row.className = 'draft-row';
+      const dateStr = new Date(d.savedAt).toLocaleString();
+      row.innerHTML = `
+        <div class="dr-info">
+          <div class="dr-name">${escapeHtml(d.name)}</div>
+          <div class="dr-meta">${escapeHtml(dateStr)}</div>
+        </div>
+        <div class="dr-actions">
+          <button class="btn btn-sm dr-load">បើក</button>
+          <button class="btn btn-sm dr-rename">ប្តូរឈ្មោះ</button>
+          <button class="btn btn-sm btn-danger dr-del">លុប</button>
+        </div>
+      `;
+      row.querySelector('.dr-load').addEventListener('click', async ()=>{
+        try{
+          state = migrateDocument(deepClone(d.data));
+          currentDraftId = d.id;
+          currentDraftName = d.name;
+          activePageIndex = Number.isInteger(d.activePageIndex) ? d.activePageIndex : -1;
+          if(activePageIndex >= state.pages.length) activePageIndex = state.pages.length - 1;
+          if(activePageIndex < -1) activePageIndex = -1;
+          // Persist the one-time migration (schemaVersion / normalised content)
+          // so loading this named draft again does not re-apply it.
+          try{
+            await storagePutDraft(Object.assign({}, d, { data: deepClone(state), activePageIndex }));
+          }catch(err){ console.warn('could not persist migrated draft', err); }
+          modal.classList.remove('active');
+          showEditor();
+          renderAll();
+          scheduleSave();
+          showToast('បានបើកឯកសារព្រាង');
+        }catch(err){
+          console.error(err);
+          showToast('មិនអាចបើកឯកសារព្រាងបានទេ');
+        }
+      });
+      row.querySelector('.dr-rename').addEventListener('click', async ()=>{
+        const newName = prompt('ឈ្មោះថ្មី', d.name);
+        if(newName == null) return;
+        try{
+          const ok = await renameDraft(d.id, newName);
+          if(ok){ await renderDraftList(); showToast('បានប្តូរឈ្មោះឯកសារព្រាង'); }
+        }catch(err){ console.error(err); showToast('ប្តូរឈ្មោះមិនបានទេ'); }
+      });
+      row.querySelector('.dr-del').addEventListener('click', async ()=>{
+        if(confirm('លុបឯកសារព្រាងនេះ?')){
+          try{
+            await deleteDraft(d.id);
+            await renderDraftList();
+          }catch(err){ console.error(err); showToast('លុបឯកសារព្រាងមិនបានទេ'); }
+        }
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  // ---------------- New document / JSON backup ----------------
+  document.getElementById('btn-new-doc').addEventListener('click', ()=>{
+    if(!confirm('បង្កើតឯកសារថ្មី? ឯកសារបច្ចុប្បន្ននឹងត្រូវជំនួស ហើយត្រឡប់ទៅជ្រើសរើសទំព័រមុខវិញ។')) return;
+    state = null;
+    currentDraftId = null;
+    currentDraftName = null;
+    activePageIndex = -1;
+    showCoverPicker();
+    stateRevision++;
+    setSaveStatus('idle');
+    flushSave();
+    showToast('បានបង្កើតឯកសារថ្មី');
+  });
+
+  function exportJsonBackup(){
+    if(!state){ showToast('មិនមានឯកសារត្រូវនាំចេញទេ'); return; }
+    const payload = {
+      app: 'mosvy-report-builder',
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      activePageIndex,
+      state: deepClone(state)
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') + '-' +
+      String(d.getHours()).padStart(2,'0') + String(d.getMinutes()).padStart(2,'0');
+    a.href = url;
+    a.download = 'mosvy-report-' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=> URL.revokeObjectURL(url), 2000);
+    showToast('បាននាំចេញឯកសារបម្រុងទុក');
+  }
+
+  function importJsonFile(file){
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      try{
+        const parsed = JSON.parse(String(reader.result || ''));
+        const doc = parsed && parsed.state ? parsed.state : parsed;
+        if(!doc || typeof doc !== 'object' || !doc.cover || !Array.isArray(doc.pages)){
+          throw new Error('invalid document');
+        }
+        state = migrateDocument(deepClone(doc));
+        currentDraftId = null;
+        currentDraftName = null;
+        activePageIndex = Number.isInteger(parsed.activePageIndex) ? parsed.activePageIndex : -1;
+        if(activePageIndex >= state.pages.length) activePageIndex = state.pages.length - 1;
+        if(activePageIndex < -1) activePageIndex = -1;
+        showEditor();
+        renderAll();
+        scheduleSave();
+        showToast('បាននាំចូលឯកសារ');
+      }catch(err){
+        console.error(err);
+        showToast('ឯកសារ JSON មិនត្រឹមត្រូវ ឬមិនអាចអានបានទេ');
+      }
+    };
+    reader.onerror = ()=> showToast('មិនអាចអានឯកសារបានទេ');
+    reader.readAsText(file);
+  }
+
+  document.getElementById('btn-export-json').addEventListener('click', exportJsonBackup);
+  document.getElementById('btn-import-json').addEventListener('click', ()=>{
+    const input = document.getElementById('import-json-input');
+    if(input) input.click();
+  });
+  document.getElementById('btn-import-json-cover').addEventListener('click', ()=>{
+    const input = document.getElementById('import-json-input');
+    if(input) input.click();
+  });
+  document.getElementById('import-json-input').addEventListener('change', (e)=>{
+    const file = e.target.files && e.target.files[0];
+    importJsonFile(file);
+    e.target.value = '';
+  });
+
+  // ---------------- Keyboard / lifecycle ----------------
+  document.addEventListener('keydown', (e)=>{
+    if((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')){
+      e.preventDefault();
+      saveNow(true);
+    }
+  });
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState === 'hidden') flushSave();
+  });
+  window.addEventListener('pagehide', ()=> flushSave());
+  window.addEventListener('beforeunload', (e)=>{
+    if(hasUnsavedChanges()){
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    }
+  });
+
+  // ---------------- PDF Export ----------------
+  const PX_W = 794, PX_H = 1123, MM_W = 210, MM_H = 297;
+
+  document.getElementById('btn-export-pdf').addEventListener('click', exportPdf);
+
+  function wordSegments(str){
+    if(typeof Intl !== 'undefined' && Intl.Segmenter){
+      try{ return Array.from(new Intl.Segmenter('km', { granularity:'word' }).segment(str), s=>({ segment:s.segment, index:s.index })); }catch(e){}
+    }
+    const arr = [];
+    let i = 0;
+    while(i < str.length){
+      let j = i;
+      while(j < str.length && !/\s/.test(str[j])) j++;
+      if(j > i) arr.push({ segment:str.slice(i,j), index:i });
+      if(j < str.length){ arr.push({ segment:str[j], index:j }); j++; }
+      i = j;
+    }
+    return arr;
+  }
+
+  function graphemeSegments(str){
+    if(typeof Intl !== 'undefined' && Intl.Segmenter){
+      try{ return Array.from(new Intl.Segmenter('km', { granularity:'grapheme' }).segment(str), s=>({ segment:s.segment, index:s.index })); }catch(e){}
+    }
+    return Array.from(str).map((ch,i)=>({ segment:ch, index:i }));
+  }
+
+  async function paginateContent(text, firstAvailable, nextAvailable, width){
+    const src = String(text || '');
+    if(!src.trim()) return [''];
+
+    const mirror = document.createElement('div');
+    mirror.className = 'content-textarea';
+    mirror.style.position = 'absolute';
+    mirror.style.visibility = 'hidden';
+    mirror.style.left = '-99999px';
+    mirror.style.top = '0';
+    mirror.style.width = width + 'px';
+    mirror.style.height = 'auto';
+    mirror.style.minHeight = '0';
+    mirror.style.flex = 'none';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.overflowWrap = 'break-word';
+    mirror.style.wordBreak = 'normal';
+    document.body.appendChild(mirror);
+
+    const fits = (t, avail, indent)=>{
+      mirror.style.textIndent = indent;
+      mirror.textContent = t;
+      return mirror.scrollHeight <= avail;
+    };
+
+    const out = [];
+    let rest = src;
+    let available = firstAvailable;
+    let indent = '2em';
+    let guard = 0;
+
+    while(rest.length && guard++ < 250){
+      if(fits(rest, available, indent)){
+        out.push(rest);
+        rest = '';
+        break;
+      }
+
+      const segs = wordSegments(rest);
+      const ends = segs.map((s,i)=> i+1 < segs.length ? segs[i+1].index : rest.length);
+      let best = 0, lo = 0, hi = ends.length;
+      while(lo < hi){
+        const mid = Math.ceil((lo + hi) / 2);
+        const prefix = rest.slice(0, ends[mid-1]);
+        if(fits(prefix, available, indent)){ best = mid; lo = mid; }
+        else hi = mid - 1;
+      }
+
+      let forcedCut = null;
+      if(best === 0){
+        const gs = graphemeSegments(rest);
+        const gends = gs.map((s,i)=> i+1 < gs.length ? gs[i+1].index : rest.length);
+        let glo = 0, ghi = gends.length;
+        while(glo < ghi){
+          const mid = Math.ceil((glo + ghi) / 2);
+          const prefix = rest.slice(0, gends[mid-1]);
+          if(fits(prefix, available, indent)){ best = mid; glo = mid; }
+          else ghi = mid - 1;
+        }
+        if(best === 0) forcedCut = gends.length ? gends[0] : 1;
+      }
+
+      let cut;
+      if(best === 0){
+        cut = forcedCut || 1;
+      }else{
+        cut = ends[best-1];
+      }
+      let chunk = rest.slice(0, cut);
+      const trimmed = chunk.replace(/[ \t]+$/, '');
+      if(trimmed) chunk = trimmed;
+      out.push(chunk);
+      rest = rest.slice(cut).replace(/^[ \t]+/, '');
+      available = nextAvailable;
+      indent = '0';
+      if(!rest.trim()) break;
+    }
+    if(rest && rest.trim()) out.push(rest);
+
+    mirror.remove();
+    return out.length ? out : [''];
+  }
+
+  function createExportShell(p, footerText){
+    const pageEl = document.createElement('div');
+    pageEl.className = 'page-canvas export-page';
+    pageEl.style.width = PX_W + 'px';
+    pageEl.style.height = PX_H + 'px';
+    pageEl.style.boxShadow = 'none';
+    pageEl.appendChild(buildStaticHeader(p));
+    const body = document.createElement('div');
+    body.className = 'page-body';
+    pageEl.appendChild(body);
+    const footer = document.createElement('div');
+    footer.className = 'page-footer';
+    footer.textContent = footerText;
+    pageEl.appendChild(footer);
+    return { pageEl, body, footer };
+  }
+
+  function buildStaticTitleLine(p){
+    const titleLine = document.createElement('div');
+    titleLine.className = 'eventtitle-input';
+    const prefix = document.createElement('span');
+    prefix.className = 'eventtitle-prefix';
+    prefix.textContent = p.eventNum || '';
+    const title = document.createElement('span');
+    title.className = 'eventtitle-title';
+    title.textContent = insertKhmerBreaks(p.eventTitle || '');
+    titleLine.appendChild(prefix);
+    titleLine.appendChild(document.createTextNode(' '));
+    titleLine.appendChild(title);
+    return titleLine;
+  }
+
+  function buildStaticTitleBody(p, contentText){
+    const wrap = document.createElement('div');
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.flex = '1';
+    wrap.appendChild(buildStaticTitleLine(p));
+    const content = document.createElement('div');
+    content.className = 'content-textarea';
+    content.style.whiteSpace = 'pre-wrap';
+    content.style.flex = 'none';
+    content.style.textIndent = '2em';
+    content.textContent = insertKhmerBreaks(contentText == null ? (p.content || '') : contentText);
+    wrap.appendChild(content);
+    return wrap;
+  }
+
+  async function appendStaticTitlePages(container, p, idx){
+    const footerText = khmerDigits(idx+1);
+    const first = createExportShell(p, footerText);
+    container.appendChild(first.pageEl);
+
+    const titleLine = buildStaticTitleLine(p);
+    first.body.appendChild(titleLine);
+
+    const headerH = first.pageEl.querySelector('.page-header').offsetHeight;
+    const footerH = first.footer.offsetHeight;
+    const bodyStyle = getComputedStyle(first.body);
+    const padTop = parseFloat(bodyStyle.paddingTop) || 0;
+    const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
+    const padLeft = parseFloat(bodyStyle.paddingLeft) || 0;
+    const padRight = parseFloat(bodyStyle.paddingRight) || 0;
+    const titleStyle = getComputedStyle(titleLine);
+    const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
+    const bodyContentH = PX_H - headerH - footerH - padTop - padBottom;
+    const firstAvailable = Math.max(60, bodyContentH - titleH - 14);
+    const nextAvailable = Math.max(60, bodyContentH - 14);
+    const contentWidth = first.body.clientWidth - padLeft - padRight;
+
+    const chunks = await paginateContent(p.content || '', firstAvailable, nextAvailable, contentWidth);
+
+    chunks.forEach((chunk, i)=>{
+      let body = first.body;
+      if(i > 0){
+        const shell = createExportShell(p, footerText + ' (បន្ត)');
+        container.appendChild(shell.pageEl);
+        body = shell.body;
+      }
+      const content = document.createElement('div');
+      content.className = 'content-textarea';
+      content.style.whiteSpace = 'pre-wrap';
+      content.style.flex = 'none';
+      content.style.textIndent = i === 0 ? '2em' : '0';
+      content.textContent = insertKhmerBreaks(chunk);
+      body.appendChild(content);
+    });
+  }
+
+  function buildStaticHeader(p){
+    const header = document.createElement('div');
+    header.className = 'page-header';
+    header.innerHTML = `
+      <img class="page-header-logo" src="${MOSVY_LOGO}">
+      <div class="page-header-title">កម្មវិធីនៃ ឯកឧត្តមរដ្ឋមន្ត្រី</div>
+      <div class="page-header-date" style="width:auto;">${escapeHtml(formatPageDate(p))}</div>
+    `;
+    return header;
+  }
+
+  function buildStaticGalleryBody(p){
+    const grid = document.createElement('div');
+    grid.className = 'gallery-grid';
+    const images = Array.isArray(p.images) ? p.images : new Array(8).fill(null);
+    images.forEach(imgData=>{
+      const cell = document.createElement('div');
+      cell.className = 'gallery-cell' + (imgData ? ' has-img' : '');
+      cell.style.cursor = 'default';
+      if(imgData){
+        const img = document.createElement('img');
+        img.src = imgData;
+        cell.appendChild(img);
+      }else{
+        cell.style.border = 'none';
+        cell.style.background = '#fff';
+      }
+      grid.appendChild(cell);
+    });
+    return grid;
+  }
+
+  // Renders a cover text line to a data-URL PNG with a white fill and subtle
+  // drop shadow, so html2canvas keeps the Moul webfont and effect correctly.
   function renderCoverLineImage(text, size, scale){
     const W = 694, H = Math.round(size*1.4) + 4;
     const cw = W*scale, ch = H*scale;
@@ -537,9 +1632,9 @@
   }
 
   function buildStaticCover(cover){
-    const tmpl = COVER_TEMPLATES.find(t=>t.id===cover.templateId) || COVER_TEMPLATES[0];
+    const tmpl = COVER_TEMPLATES.find(t=>t.id === cover.templateId) || COVER_TEMPLATES[0];
     const el = document.createElement('div');
-    el.className='cover-canvas';
+    el.className = 'cover-canvas';
     el.style.backgroundImage = tmpl.bg;
 
     const lineImg = (text, size, marginBottom)=>{
@@ -570,101 +1665,22 @@
 
     const box = document.createElement('div');
     box.className = 'cv-box';
-    [cover.box1, cover.box2, cover.box3].forEach(t=>{
+    [cover.box1, cover.box2].forEach(t=>{
       const d = document.createElement('div');
       d.className = 'cv-boxline';
       d.textContent = t;
       box.appendChild(d);
     });
+    const month = monthName(cover.month);
+    const monthLine = document.createElement('div');
+    monthLine.className = 'cv-boxline cv-month-line';
+    monthLine.textContent = 'ប្រចាំខែ' + (month ? ' ' + month : '');
+    box.appendChild(monthLine);
     el.appendChild(box);
 
     appendCoverDecor(el, tmpl);
     return el;
   }
-
-  // ---------------- Drafts (localStorage) ----------------
-  const DRAFTS_KEY = 'mosvy_report_drafts_v1';
-
-  function getDrafts(){
-    try{ return JSON.parse(localStorage.getItem(DRAFTS_KEY)) || []; }catch(e){ return []; }
-  }
-  function setDrafts(d){ localStorage.setItem(DRAFTS_KEY, JSON.stringify(d)); }
-
-  function showToast(msg){
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    setTimeout(()=> t.classList.remove('show'), 2200);
-  }
-
-  const modal = document.getElementById('drafts-modal');
-  document.getElementById('btn-open-drafts').addEventListener('click', openDraftsModal);
-  document.getElementById('btn-close-modal').addEventListener('click', ()=> modal.classList.remove('active'));
-  document.getElementById('btn-save-draft').addEventListener('click', ()=>{
-    openDraftsModal();
-    document.getElementById('draft-name-input').focus();
-  });
-
-  function openDraftsModal(){
-    modal.classList.add('active');
-    document.getElementById('draft-name-input').value='';
-    renderDraftList();
-  }
-
-  document.getElementById('btn-confirm-save').addEventListener('click', ()=>{
-    const nameInput = document.getElementById('draft-name-input');
-    const name = nameInput.value.trim() || ('ឯកសារ ' + new Date().toLocaleString());
-    const drafts = getDrafts();
-    drafts.push({ id: Date.now().toString(), name, savedAt: new Date().toISOString(), data: state });
-    setDrafts(drafts);
-    nameInput.value='';
-    renderDraftList();
-    showToast('បានរក្សាទុកជាឯកសារព្រាង');
-  });
-
-  function renderDraftList(){
-    const listEl = document.getElementById('draft-list');
-    const drafts = getDrafts();
-    if(drafts.length===0){
-      listEl.innerHTML = `<div style="font-size:13px;color:var(--editor-muted);padding:10px 2px;">មិនទាន់មានឯកសារព្រាងទេ។</div>`;
-      return;
-    }
-    listEl.innerHTML='';
-    drafts.slice().reverse().forEach(d=>{
-      const row = document.createElement('div');
-      row.className='draft-row';
-      const dateStr = new Date(d.savedAt).toLocaleString();
-      row.innerHTML = `
-        <div class="dr-info">
-          <div class="dr-name">${escapeHtml(d.name)}</div>
-          <div class="dr-meta">${dateStr}</div>
-        </div>
-        <div class="dr-actions">
-          <button class="btn btn-sm dr-load">បើក</button>
-          <button class="btn btn-sm btn-danger dr-del">លុប</button>
-        </div>
-      `;
-      row.querySelector('.dr-load').addEventListener('click', ()=>{
-        state = d.data;
-        activePageIndex = -1;
-        migrateContentDefaults();
-        renumberTitlePages();
-        modal.classList.remove('active');
-        goToEditor();
-        showToast('បានបើកឯកសារព្រាង');
-      });
-      row.querySelector('.dr-del').addEventListener('click', ()=>{
-        if(confirm('លុបឯកសារព្រាងនេះ?')){
-          setDrafts(getDrafts().filter(x=>x.id!==d.id));
-          renderDraftList();
-        }
-      });
-      listEl.appendChild(row);
-    });
-  }
-
-  // ---------------- PDF Export ----------------
-  document.getElementById('btn-export-pdf').addEventListener('click', exportPdf);
 
   async function exportPdf(){
     if(!state) return;

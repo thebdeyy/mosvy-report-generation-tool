@@ -1742,9 +1742,9 @@
         ? 'មិនអាចនាំចេញពី file:// បានទេ។ សូមបើកតាម local server៖ python3 -m http.server 8000 រួចចូល http://localhost:8000'
         : 'មានបញ្ហាក្នុងការនាំចេញ PDF');
     }finally{
-      printArea.style.display='none';
-      printArea.innerHTML='';
-      btn.disabled=false;
+      printArea.style.display = 'none';
+      printArea.innerHTML = '';
+      btn.disabled = false;
       btn.textContent = originalLabel;
     }
   }

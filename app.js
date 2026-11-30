@@ -1737,7 +1737,7 @@
       showToast('បាននាំចេញជា PDF');
     }catch(err){
       console.error(err);
-      const isTaint = /taint|SecurityError|insecure/i.test(String(err && (err.message||err.name||err)));
+      const isTaint = /taint|SecurityError|insecure/i.test(String(err && (err.message || err.name || err)));
       showToast(isTaint
         ? 'មិនអាចនាំចេញពី file:// បានទេ។ សូមបើកតាម local server៖ python3 -m http.server 8000 រួចចូល http://localhost:8000'
         : 'មានបញ្ហាក្នុងការនាំចេញ PDF');

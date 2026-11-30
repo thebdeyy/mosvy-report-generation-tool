@@ -252,6 +252,22 @@
     width:100%; color:inherit; font-family:'Moul', sans-serif; border-radius:6px; padding:2px;
   }
   .cover-canvas .cv-boxline:hover,.cover-canvas .cv-boxline:focus{background:rgba(255,255,255,.15);}
+  .cover-canvas .cv-month-row{
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    width:100%; color:inherit; font-family:'Moul', sans-serif; font-size:18px;
+    font-weight:600; line-height:1.5; text-shadow:0 1px 3px rgba(0,0,0,.55);
+  }
+  .cover-canvas .cv-month-label{white-space:nowrap;}
+  .cover-canvas .cv-month-select{
+    -webkit-appearance:none; -moz-appearance:none; appearance:none;
+    font:inherit; color:inherit; background-color:transparent; border:none;
+    border-radius:6px; padding:2px 24px 2px 8px; cursor:pointer; text-align:center;
+    text-align-last:center; outline:none; text-shadow:inherit;
+    background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 6px center; background-size:12px 8px;
+  }
+  .cover-canvas .cv-month-select:hover,.cover-canvas .cv-month-select:focus{background-color:rgba(255,255,255,.16);}
+  .cover-canvas .cv-month-select option{color:#1c1e21; background:#fff; font-family:'Kantumruy Pro',sans-serif; text-shadow:none;}
 
   /* decorative gold rules + corner ornaments (skipped on templates with bakedDecor) */
   .cover-canvas .cv-rule{

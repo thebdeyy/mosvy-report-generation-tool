@@ -184,8 +184,9 @@
   .eventtitle-prefix{white-space:nowrap;}
   .content-textarea{
     font-size:17px; line-height:1.9; border:none; background:transparent; outline:none;
-    resize:none; flex:1; width:100%; padding:8px 4px; border-radius:4px; font-family:inherit;
-    text-align:justify;
+    resize:none; flex:none; width:100%; padding:8px 4px; border-radius:4px; font-family:inherit;
+    text-align:left; text-indent:2em; white-space:pre-wrap; overflow-wrap:break-word;
+    word-break:normal; overflow:hidden; min-height:0;
   }
   .content-textarea:hover, .content-textarea:focus{background:#f9f9fa;}
 

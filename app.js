@@ -1730,7 +1730,7 @@
       for(let i=0;i<children.length;i++){
         const canvas = await html2canvas(children[i], { scale:2, useCORS:true, allowTaint:false, backgroundColor:'#ffffff' });
         const imgData = canvas.toDataURL('image/jpeg', 0.92);
-        if(i>0) pdf.addPage('a4');
+        if(i > 0) pdf.addPage('a4');
         pdf.addImage(imgData, 'JPEG', 0, 0, MM_W, MM_H);
       }
       pdf.save('report.pdf');

@@ -1793,4 +1793,5 @@
     setSaveStatus('idle');
   }
 
+  initApp();
 })();

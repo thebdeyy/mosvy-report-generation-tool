@@ -159,6 +159,7 @@
       eventNum:`កម្មវិធីទី ${num} ៖`,
       eventTitle:'ចំណងជើងព្រឹត្តិការណ៍',
       content:DEFAULT_CONTENT,
+      images:new Array(4).fill(null),
       date: todayDateParts()
     };
   }
@@ -260,6 +261,7 @@
       if(!p || typeof p !== 'object') return;
       migratePageDate(p);
       if(p.type === 'title'){
+        if(!Array.isArray(p.images)) p.images = new Array(4).fill(null);
         if(p.eventTitle == null) p.eventTitle = '';
         if(p.eventNum == null) p.eventNum = '';
       }
@@ -698,7 +700,7 @@
 
   document.addEventListener('paste', (e)=>{
     const p = state && state.pages[activePageIndex];
-    if(!p || p.type !== 'gallery') return;
+    if(!p || !['gallery', 'title'].includes(p.type)) return;
     const items = e.clipboardData && e.clipboardData.items;
     if(!items) return;
     for(const item of items){
@@ -706,8 +708,9 @@
         const f = item.getAsFile();
         if(f){
           e.preventDefault();
-          const idx = (galleryActiveCell >= 0 && galleryActiveCell < 8) ? galleryActiveCell : 0;
+          const idx = (galleryActiveCell >= 0 && galleryActiveCell < (p.type === 'title' ? titlePhotoCount(p) : 8)) ? galleryActiveCell : 0;
           const cell = canvasWrap.querySelectorAll('.gallery-cell')[idx];
+          if(!cell) return;
           loadImageToCell(f, p, idx, cell);
           return;
         }
@@ -839,7 +842,9 @@
     const titleStyle = getComputedStyle(titleLine);
     const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
     const available = 1123 - header.offsetHeight - footer.offsetHeight - padTop - padBottom - titleH - 8;
-    const natural = contentArea.scrollHeight;
+    const photos = pageEl.querySelector('.title-gallery');
+    const photoHeight = photos && !photos.hidden ? photos.offsetHeight + 12 : 0;
+    const natural = contentArea.scrollHeight + photoHeight;
 
     if(natural > available + 1){
       pageEl.classList.add('content-overflow');
@@ -855,6 +860,20 @@
     }else{
       overflowNotified = false;
     }
+  }
+
+  function titlePhotoCount(p){
+    return 4;
+  }
+
+  function titlePhotoHeight(page, count){
+    if(!count) return 0;
+    const body = page.querySelector('.page-body');
+    const style = getComputedStyle(body);
+    const fullHeight = 1123 - page.querySelector('.page-header').offsetHeight
+      - page.querySelector('.page-footer').offsetHeight
+      - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return ((fullHeight - 36) / 4) * (count / 2) + (count === 4 ? 12 : 0);
   }
 
   function buildTitlePageBody(p){
@@ -901,7 +920,11 @@
     contentArea.rows = 1;
     const layout = ()=>{
       autoResizeTextarea(contentArea);
-      updateTitleOverflow(wrap.closest('.page-canvas'), titleLine, contentArea);
+      const page = wrap.closest('.page-canvas');
+      if(page){
+        photos.style.height = titlePhotoHeight(page, titlePhotoCount(p)) + 'px';
+        updateTitleOverflow(page, titleLine, contentArea);
+      }
     };
     contentArea.addEventListener('input', e=>{
       p.content = e.target.value;
@@ -911,6 +934,9 @@
 
     wrap.appendChild(titleLine);
     wrap.appendChild(contentArea);
+    const photos = buildGalleryPageBody(p);
+    photos.classList.add('title-gallery');
+    wrap.appendChild(photos);
     setTimeout(layout, 0);
     if(document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
 
@@ -921,9 +947,9 @@
   function buildGalleryPageBody(p){
     const grid = document.createElement('div');
     grid.className = 'gallery-grid';
-    if(!Array.isArray(p.images)) p.images = new Array(8).fill(null);
+    if(!Array.isArray(p.images)) p.images = new Array(p.type === 'title' ? titlePhotoCount(p) : 8).fill(null);
 
-    p.images.forEach((imgData, idx)=>{
+    p.images.slice(0, p.type === 'title' ? titlePhotoCount(p) : p.images.length).forEach((imgData, idx)=>{
       const cell = document.createElement('div');
       cell.className = 'gallery-cell' + (imgData ? ' has-img' : '');
 
@@ -1562,7 +1588,10 @@
     const titleStyle = getComputedStyle(titleLine);
     const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
     const bodyContentH = PX_H - headerH - footerH - padTop - padBottom;
-    const firstAvailable = Math.max(60, bodyContentH - titleH - 14);
+    const photoCount = titlePhotoCount(p);
+    const hasPhotos = photoCount > 0 && (p.images || []).slice(0, photoCount).some(Boolean);
+    const photoHeight = hasPhotos ? titlePhotoHeight(first.pageEl, photoCount) : 0;
+    const firstAvailable = Math.max(60, bodyContentH - titleH - 14 - (hasPhotos ? photoHeight + 12 : 0));
     const nextAvailable = Math.max(60, bodyContentH - 14);
     const contentWidth = first.body.clientWidth - padLeft - padRight;
 
@@ -1582,6 +1611,12 @@
       content.style.textIndent = i === 0 ? '2em' : '0';
       content.textContent = insertKhmerBreaks(chunk);
       body.appendChild(content);
+      if(i === 0 && hasPhotos){
+        const photos = buildStaticGalleryBody(p);
+        photos.classList.add('title-gallery');
+        photos.style.height = photoHeight + 'px';
+        body.appendChild(photos);
+      }
     });
   }
 
@@ -1600,7 +1635,7 @@
     const grid = document.createElement('div');
     grid.className = 'gallery-grid';
     const images = Array.isArray(p.images) ? p.images : new Array(8).fill(null);
-    images.forEach(imgData=>{
+    images.slice(0, p.type === 'title' ? titlePhotoCount(p) : images.length).forEach(imgData=>{
       const cell = document.createElement('div');
       cell.className = 'gallery-cell' + (imgData ? ' has-img' : '');
       cell.style.cursor = 'default';

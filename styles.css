@@ -333,5 +333,10 @@
   }
   #print-area{display:none;}
 
+  .title-gallery{grid-template-rows:repeat(2, minmax(0, 1fr)); flex:none; min-height:140px; margin-top:12px;}
   .gallery-cell:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
   .gallery-cell.has-img:focus-within .gallery-cell-remove{display:flex;}
+
+  .title-body{position:relative;}
+  .title-gallery{grid-template-rows:none; grid-auto-rows:1fr; min-height:0;}
+  .title-gallery[hidden]{display:none;}

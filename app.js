@@ -938,6 +938,7 @@
         const rm = document.createElement('button');
         rm.className = 'gallery-cell-remove';
         rm.innerHTML = '&times;';
+        rm.setAttribute('aria-label', 'លុបរូបភាព');
         rm.addEventListener('click', (e)=>{
           e.stopPropagation();
           p.images[idx] = null;
@@ -953,6 +954,14 @@
       }
       cell.appendChild(fileInput);
 
+      cell.tabIndex = 0;
+      cell.setAttribute('role', 'button');
+      cell.setAttribute('aria-label', `បញ្ចូលរូបភាព ${idx + 1}`);
+      cell.addEventListener('keydown', e=>{
+        if(e.target === cell && (e.key === 'Enter' || e.key === ' ')){
+          e.preventDefault(); galleryActiveCell = idx; fileInput.click();
+        }
+      });
       cell.addEventListener('click', ()=>{ galleryActiveCell = idx; fileInput.click(); });
       fileInput.addEventListener('change', (e)=>{
         const file = e.target.files[0];

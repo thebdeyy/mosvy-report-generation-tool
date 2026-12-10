@@ -332,3 +332,6 @@
     @page{ size:A4; margin:0; }
   }
   #print-area{display:none;}
+
+  .gallery-cell:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+  .gallery-cell.has-img:focus-within .gallery-cell-remove{display:flex;}

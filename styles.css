@@ -115,6 +115,7 @@
     display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:8px;
     font-size:13px; background:#f1f2f4; color:var(--editor-muted); margin-bottom:6px;
   }
+  .cover-pill.active{background:#eaf3ee; color:var(--editor-text); font-weight:500;}
 
   .add-page-buttons{display:flex; flex-direction:column; gap:6px; margin-top:auto; padding-top:10px; border-top:1px solid var(--editor-border);}
   .add-page-buttons .btn{width:100%; justify-content:flex-start;}
@@ -340,3 +341,88 @@
   .title-body{position:relative;}
   .title-gallery{grid-template-rows:none; grid-auto-rows:1fr; min-height:0;}
   .title-gallery[hidden]{display:none;}
+
+  /* ===================== DARK THEME ===================== */
+  /* Chrome turns dark, but the "paper" is only dark on screen. Paper rules are
+     scoped with :not(.export-page) so PDF export and printing stay white. */
+  :root[data-theme="dark"]{
+    --editor-bg:#0f1115;
+    --editor-panel:#181b21;
+    --editor-border:#2b3038;
+    --editor-text:#e6e8eb;
+    --editor-muted:#9aa0a6;
+    --accent:#4f9d74;
+    --accent-dark:#3f8160;
+    --danger:#e06c60;
+    color-scheme:dark;
+  }
+  :root[data-theme="dark"] body{background:var(--editor-bg); color:var(--editor-text);}
+  :root[data-theme="dark"] .topbar{background:var(--editor-panel); border-bottom-color:var(--editor-border);}
+  :root[data-theme="dark"] .btn{background:#22262e; border-color:var(--editor-border); color:var(--editor-text);}
+  :root[data-theme="dark"] .btn:hover{background:#2b3038; border-color:#3a404a;}
+  :root[data-theme="dark"] .btn-primary{background:var(--accent); border-color:var(--accent); color:#fff;}
+  :root[data-theme="dark"] .btn-primary:hover{background:var(--accent-dark); border-color:var(--accent-dark);}
+  :root[data-theme="dark"] .btn-danger{color:#ff9084; border-color:#4a2a26;}
+  :root[data-theme="dark"] .btn-danger:hover{background:#3a211d;}
+  :root[data-theme="dark"] .save-status.saving{color:#d9b45a;}
+  :root[data-theme="dark"] .save-status.saved{color:#7fc79f;}
+  :root[data-theme="dark"] .save-status.error{color:#ff9084;}
+
+  :root[data-theme="dark"] .sidebar{background:var(--editor-panel); border-right-color:var(--editor-border);}
+  :root[data-theme="dark"] .sidebar h3{color:var(--editor-muted);}
+  :root[data-theme="dark"] .page-item:hover{background:#22262e;}
+  :root[data-theme="dark"] .page-item.active{background:#1e3328; border-color:#2f4d3c;}
+  :root[data-theme="dark"] .page-item .p-icon{background:#2a2f38; color:var(--editor-muted);}
+  :root[data-theme="dark"] .page-item .p-del:hover{background:#3a211d;}
+  :root[data-theme="dark"] .cover-pill{background:#22262e; color:var(--editor-muted);}
+  :root[data-theme="dark"] .cover-pill.active{background:#1e3328; color:var(--editor-text);}
+  :root[data-theme="dark"] .add-page-buttons{border-top-color:var(--editor-border);}
+
+  :root[data-theme="dark"] .cover-choice{background:var(--editor-panel);}
+  :root[data-theme="dark"] .cover-choice:hover{border-color:#3a404a;}
+  :root[data-theme="dark"] .cover-choice.selected{box-shadow:0 0 0 3px rgba(79,157,116,.25);}
+  :root[data-theme="dark"] .cover-choice-upload{border-color:#3a404a; color:var(--editor-muted);}
+
+  :root[data-theme="dark"] .modal{background:#181b21; color:var(--editor-text);}
+  :root[data-theme="dark"] .modal-overlay{background:rgba(0,0,0,.65);}
+  :root[data-theme="dark"] .draft-row{border-color:var(--editor-border);}
+  :root[data-theme="dark"] .save-name-row input{background:#0f1115; border-color:var(--editor-border); color:var(--editor-text);}
+  :root[data-theme="dark"] .save-name-row input::placeholder{color:#6b7280;}
+
+  /* dark "paper" in the editor only — export pages keep white paper */
+  :root[data-theme="dark"] .page-canvas:not(.export-page){
+    background:#0b0d11;
+    color:#e6e8eb;
+    box-shadow:0 1px 3px rgba(0,0,0,.55), 0 10px 30px rgba(0,0,0,.5);
+  }
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header{border-bottom-color:#2b3038;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header-title,
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header-date,
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-footer{color:#b9bec6;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header-date:hover,
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header-date:focus-within{background:#1b1f26;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header-date input:focus{background:#12151a; box-shadow:0 0 0 1px #3a404a;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .page-header-date .phd-sep{color:#8a9099;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .eventtitle-input{color:#7fb3ff;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .eventtitle-title:hover,
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .eventtitle-title:focus{background:#1b1f26;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .eventtitle-title:empty:before{color:#6b7280;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .content-textarea{color:#e6e8eb;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .content-textarea:hover,
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .content-textarea:focus{background:#14171d;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .gallery-cell{border-color:#3a404a; background:#12151a;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .gallery-cell.has-img{border-color:#2b3038; background:#0b0d11;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .gallery-cell.dragover{border-color:var(--accent); background:#16241c;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .gallery-cell-placeholder{color:#6b7280;}
+  :root[data-theme="dark"] .page-canvas:not(.export-page) .gallery-cell.loading::after{background:rgba(11,13,17,.82); color:#c7cbd1;}
+
+  /* ---------- Theme toggle ---------- */
+  .theme-toggle{white-space:nowrap;}
+  .theme-toggle-icon{font-size:14px; line-height:1;}
+  .topbar-actions{display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px;}
+
+  /* keep the export/print surface white even when the app is dark */
+  #print-area{color-scheme:light;}
+  #print-area .page-canvas,
+  #print-area .cover-canvas{background-color:#fff;}
+  #print-area .page-canvas{color:#1c1e21;}

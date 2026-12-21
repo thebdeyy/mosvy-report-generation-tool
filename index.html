@@ -21,15 +21,21 @@
     <div class="topbar-left">
       <div class="topbar-title">កម្មវិធីបង្កើតរបាយការណ៍</div>
     </div>
-    <div class="topbar-right" id="topbar-editor-actions" style="display:none;">
-      <span class="save-status" id="save-status" aria-live="polite"></span>
-      <button class="btn" id="btn-new-doc">ឯកសារថ្មី</button>
-      <button class="btn" id="btn-open-drafts">ឯកសារព្រាង</button>
-      <button class="btn" id="btn-export-json">នាំចេញ JSON</button>
-      <button class="btn" id="btn-import-json">នាំចូល JSON</button>
-      <input type="file" id="import-json-input" accept=".json,application/json" hidden>
-      <button class="btn" id="btn-save-draft">រក្សាទុក</button>
-      <button class="btn btn-primary" id="btn-export-pdf">នាំចេញ PDF</button>
+    <div class="topbar-right">
+      <button class="btn theme-toggle" id="btn-theme-toggle" type="button" aria-pressed="false" title="ប្តូរទៅផ្ទាំងងងឹត">
+        <span class="theme-toggle-icon" aria-hidden="true">🌙</span>
+        <span class="theme-toggle-label">ងងឹត</span>
+      </button>
+      <div class="topbar-actions" id="topbar-editor-actions" style="display:none;">
+        <span class="save-status" id="save-status" aria-live="polite"></span>
+        <button class="btn" id="btn-new-doc">ឯកសារថ្មី</button>
+        <button class="btn" id="btn-open-drafts">ឯកសារព្រាង</button>
+        <button class="btn" id="btn-export-json">នាំចេញ JSON</button>
+        <button class="btn" id="btn-import-json">នាំចូល JSON</button>
+        <input type="file" id="import-json-input" accept=".json,application/json" hidden>
+        <button class="btn" id="btn-save-draft">រក្សាទុក</button>
+        <button class="btn btn-primary" id="btn-export-pdf">នាំចេញ PDF</button>
+      </div>
     </div>
   </div>
 

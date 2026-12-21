@@ -647,7 +647,6 @@
   function renderSidebar(){
     if(!state) return;
     sidebarCoverItem.classList.toggle('active', activePageIndex === -1);
-    sidebarCoverItem.style.background = activePageIndex === -1 ? '#eaf3ee' : '';
     pageListEl.innerHTML = '';
     state.pages.forEach((p,i)=>{
       const row = document.createElement('div');
@@ -1793,6 +1792,42 @@
     }
   }
 
+  // ---------------- Theme (dark chrome, white paper on export) ----------------
+  const THEME_KEY = 'mosvy_theme';
+  function readTheme(){
+    try{
+      const v = localStorage.getItem(THEME_KEY);
+      if(v === 'dark' || v === 'light') return v;
+    }catch(e){}
+    return 'light';
+  }
+  function applyTheme(theme){
+    const dark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const btn = document.getElementById('btn-theme-toggle');
+    if(!btn) return;
+    btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    const icon = btn.querySelector('.theme-toggle-icon');
+    const label = btn.querySelector('.theme-toggle-label');
+    if(icon) icon.textContent = dark ? '☀️' : '🌙';
+    if(label) label.textContent = dark ? 'ភ្លឺ' : 'ងងឹត';
+    btn.title = dark ? 'ប្តូរទៅផ្ទាំងភ្លឺ' : 'ប្តូរទៅផ្ទាំងងងឹត';
+  }
+  function setTheme(theme){
+    try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+    applyTheme(theme);
+  }
+  function initTheme(){
+    applyTheme(readTheme());
+    const btn = document.getElementById('btn-theme-toggle');
+    if(btn){
+      btn.addEventListener('click', ()=>{
+        const current = document.documentElement.getAttribute('data-theme');
+        setTheme(current === 'dark' ? 'light' : 'dark');
+      });
+    }
+  }
+
   // ---------------- Startup / restore ----------------
   async function initApp(){
     await initStorage();
@@ -1837,5 +1872,6 @@
     setSaveStatus('idle');
   }
 
+  initTheme();
   initApp();
 })();

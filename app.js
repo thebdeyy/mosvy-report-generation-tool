@@ -119,6 +119,13 @@
     return (Number.isInteger(idx) && idx >= 0 && idx < 12) ? MONTHS[idx] : null;
   }
 
+  function exportPdfFileName(){
+    const cover = state && state.cover;
+    const month = cover ? monthName(cover.month) : null;
+    const monthNum = month ? String(cover.month + 1).padStart(2, '0') + '_' : '';
+    return 'របាយការណ៍សកម្មភាព_ឯកឧត្តមរដ្ឋមន្ត្រី_ជា_សុមេធី_ប្រចាំខែ' + monthNum + (month || '') + '.pdf';
+  }
+
   // ---------------- State ----------------
   let state = null;
   let activePageIndex = -1;
@@ -160,11 +167,47 @@
       eventTitle:'ចំណងជើងព្រឹត្តិការណ៍',
       content:DEFAULT_CONTENT,
       images:new Array(4).fill(null),
+      imagePos:new Array(4).fill(null),
       date: todayDateParts()
     };
   }
   function newGalleryPage(){
-    return { type:'gallery', date: todayDateParts(), images:new Array(8).fill(null) };
+    return { type:'gallery', date: todayDateParts(), images:new Array(8).fill(null), imagePos:new Array(8).fill(null) };
+  }
+
+  // Per-photo object-position crop coordinates (0-100 on each axis).
+  function ensureImagePos(p){
+    const len = Array.isArray(p.images) ? p.images.length : (p.type === 'title' ? 4 : 8);
+    if(!Array.isArray(p.imagePos)) p.imagePos = new Array(len).fill(null);
+    while(p.imagePos.length < len) p.imagePos.push(null);
+    if(p.imagePos.length > len) p.imagePos.length = len;
+    for(let i=0;i<len;i++){
+      if(!p.images || !p.images[i]){
+        p.imagePos[i] = null;
+        continue;
+      }
+      const pos = p.imagePos[i];
+      if(pos && typeof pos === 'object'){
+        const x = Number(pos.x), y = Number(pos.y);
+        p.imagePos[i] = {
+          x: Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : 50,
+          y: Number.isFinite(y) ? Math.min(100, Math.max(0, y)) : 50
+        };
+      }else{
+        p.imagePos[i] = null;
+      }
+    }
+    return p.imagePos;
+  }
+
+  function getImagePos(p, idx){
+    const arr = ensureImagePos(p);
+    const pos = arr[idx];
+    return pos ? { x:pos.x, y:pos.y } : { x:50, y:50 };
+  }
+
+  function applyImagePosition(img, pos){
+    img.style.objectPosition = pos.x + '% ' + pos.y + '%';
   }
 
   function renumberTitlePages(){
@@ -186,10 +229,15 @@
     return khmerDigits(String(n).padStart(2,'0'));
   }
 
+  function padDateDay(value){
+    const digits = toAsciiDigits(String(value == null ? '' : value)).replace(/[^0-9]/g, '');
+    return digits ? digits.padStart(2, '0') : '';
+  }
+
   function formatPageDate(p){
     const d = (p && p.date) || {};
     if(d.raw && !d.day && !d.year) return d.raw;
-    const day = khmerDigits(d.day || '');
+    const day = khmerDigits(padDateDay(d.day));
     const year = khmerDigits(d.year || '');
     return `${day} / ${headerMonthText(d)} / ${year}`;
   }
@@ -266,6 +314,7 @@
         if(p.eventNum == null) p.eventNum = '';
       }
       if(p.type === 'gallery' && !Array.isArray(p.images)) p.images = new Array(8).fill(null);
+      if(p.type === 'title' || p.type === 'gallery') ensureImagePos(p);
     });
     renumberTitlePagesFor(doc);
     doc.schemaVersion = SCHEMA_VERSION;
@@ -707,9 +756,14 @@
         const f = item.getAsFile();
         if(f){
           e.preventDefault();
-          const idx = (galleryActiveCell >= 0 && galleryActiveCell < (p.type === 'title' ? titlePhotoCount(p) : 8)) ? galleryActiveCell : 0;
-          const cell = canvasWrap.querySelectorAll('.gallery-cell')[idx];
-          if(!cell) return;
+          const allCells = Array.from(canvasWrap.querySelectorAll('.gallery-cell'));
+          const visibleCells = allCells.filter(c=>!c.hidden && !c.closest('.title-gallery[hidden]'));
+          if(!visibleCells.length) return;
+          const preferred = allCells[galleryActiveCell];
+          const cell = preferred && visibleCells.includes(preferred)
+            ? preferred
+            : (visibleCells.find(c=>!c.classList.contains('has-img')) || visibleCells[0]);
+          const idx = allCells.indexOf(cell);
           loadImageToCell(f, p, idx, cell);
           return;
         }
@@ -761,6 +815,7 @@
     if(p.type === 'title'){
       body.appendChild(buildTitlePageBody(p));
     }else{
+      body.classList.add('gallery-body');
       body.appendChild(buildGalleryPageBody(p));
     }
     pageEl.appendChild(body);
@@ -774,7 +829,7 @@
   }
 
   // ---------------- Page header / date ----------------
-  function bindDatePart(input, setter, maxLen){
+  function bindDatePart(input, setter, maxLen, padLen){
     input.addEventListener('input', ()=>{
       const raw = input.value;
       const caret = input.selectionStart == null ? raw.length : input.selectionStart;
@@ -786,6 +841,21 @@
       try{ input.setSelectionRange(pos, pos); }catch(e){}
       commit();
     });
+    if(padLen){
+      const pad = ()=>{
+        const digits = toAsciiDigits(input.value).replace(/[^0-9]/g, '');
+        if(!digits) return;
+        const padded = digits.padStart(padLen, '0');
+        if(padded === digits) return;
+        setter(padded);
+        input.value = khmerDigits(padded);
+        commit();
+      };
+      input.addEventListener('blur', pad);
+      input.addEventListener('keydown', e=>{
+        if(e.key === 'Enter'){ e.preventDefault(); pad(); input.blur(); }
+      });
+    }
   }
 
   function buildPageHeader(p, index){
@@ -795,7 +865,7 @@
     const rawMode = d.raw && !d.day && !d.year;
     const dateHtml = rawMode
       ? `<input class="page-header-date-raw" value="${escapeHtml(d.raw)}" aria-label="កាលបរិច្ឆេទ">`
-      : `<input class="phd-day" value="${escapeHtml(khmerDigits(d.day || ''))}" inputmode="numeric" maxlength="2" aria-label="ថ្ងៃ">
+      : `<input class="phd-day" value="${escapeHtml(khmerDigits(padDateDay(d.day)))}" inputmode="numeric" maxlength="2" aria-label="ថ្ងៃ">
          <span class="phd-sep">/</span>
          <span class="phd-month">${escapeHtml(headerMonthText(d))}</span>
          <span class="phd-sep">/</span>
@@ -811,7 +881,7 @@
     }else{
       const dayInput = header.querySelector('.phd-day');
       const yearInput = header.querySelector('.phd-year');
-      bindDatePart(dayInput, v=>{ p.date.day = v; }, 2);
+      bindDatePart(dayInput, v=>{ p.date.day = v; }, 2, 2);
       bindDatePart(yearInput, v=>{ p.date.year = v; }, 4);
     }
     return header;
@@ -842,37 +912,73 @@
     const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
     const available = 1123 - header.offsetHeight - footer.offsetHeight - padTop - padBottom - titleH - 8;
     const photos = pageEl.querySelector('.title-gallery');
-    const photoHeight = photos && !photos.hidden ? photos.offsetHeight + 12 : 0;
+    const photoHeight = photos && !photos.hidden
+      ? (parseFloat(photos.style.height) || photos.offsetHeight || 0) + (parseFloat(photos.style.marginTop) || 0) : 0;
     const natural = contentArea.scrollHeight + photoHeight;
 
     if(natural > available + 1){
       pageEl.classList.add('content-overflow');
-      const pages = Math.max(2, Math.ceil(natural / Math.max(1, available)));
       const badge = document.createElement('div');
       badge.className = 'page-overflow-badge';
-      badge.textContent = `អត្ថបទលើសពីទំហំទំព័រ · ប្រហែល ${khmerDigits(String(pages))} ទំព័រ`;
+      badge.textContent = 'មាតិកាលើសទំព័រ · សូមដករូបភាព ឬកាត់បន្ថយអត្ថបទ';
       pageEl.appendChild(badge);
       if(!overflowNotified){
         overflowNotified = true;
-        showToast('អត្ថបទលើសពីទំហំទំព័រ។ PDF នឹងបន្តទៅទំព័របន្ទាប់ដោយស្វ័យប្រវត្តិ។');
+        showToast('សូមដករូបភាព ឬកាត់បន្ថយអត្ថបទ ដើម្បីឱ្យមាតិកាសមក្នុងមួយទំព័រ។');
       }
     }else{
       overflowNotified = false;
     }
   }
 
-  function titlePhotoCount(p){
-    return 4;
+  const TITLE_PHOTO_MAX = 4;
+
+  function titlePhotoCount(){
+    return TITLE_PHOTO_MAX;
   }
 
   function titlePhotoHeight(page, count){
     if(!count) return 0;
     const body = page.querySelector('.page-body');
     const style = getComputedStyle(body);
-    const fullHeight = 1123 - page.querySelector('.page-header').offsetHeight
+    const width = body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const cellWidth = (width - 12) / 2;
+    const rows = Math.ceil(count / 2);
+    return rows * cellWidth / (3 / 2) + (rows - 1) * 12;
+  }
+
+  function titleLayoutMetrics(page, textHeight){
+    const body = page.querySelector('.page-body');
+    const style = getComputedStyle(body);
+    const bodyHeight = 1123 - page.querySelector('.page-header').offsetHeight
       - page.querySelector('.page-footer').offsetHeight
       - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    return ((fullHeight - 36) / 4) * (count / 2) + (count === 4 ? 12 : 0);
+    const marginTop = Math.max(12, bodyHeight * 0.4 - textHeight);
+    return { bodyHeight, marginTop };
+  }
+
+  function layoutTitlePhotos(page, photos, textHeight){
+    const { bodyHeight, marginTop } = titleLayoutMetrics(page, textHeight);
+    const usableHeight = bodyHeight - 8;
+    const fits = count => textHeight + marginTop + titlePhotoHeight(page, count) <= usableHeight + 0.5;
+
+    // Reduce the number of photo slots as the text grows: 4 -> 2 -> none.
+    let capacity = 0;
+    if(fits(4)) capacity = 4;
+    else if(fits(2)) capacity = 2;
+
+    Array.from(photos.children).forEach((cell, i)=>{
+      cell.hidden = i >= capacity;
+    });
+    if(!capacity){
+      photos.hidden = true;
+      photos.style.height = '0px';
+      photos.style.marginTop = '0px';
+      return;
+    }
+    photos.hidden = false;
+    photos.style.height = titlePhotoHeight(page, capacity) + 'px';
+    photos.style.marginTop = marginTop + 'px';
   }
 
   function buildTitlePageBody(p){
@@ -910,6 +1016,7 @@
     titleSpan.addEventListener('input', ()=>{
       p.eventTitle = (titleSpan.textContent || '').replace(/\r?\n+/g, ' ');
       syncSidebarLabel();
+      layout();
       commit();
     });
 
@@ -921,7 +1028,9 @@
       autoResizeTextarea(contentArea);
       const page = wrap.closest('.page-canvas');
       if(page){
-        photos.style.height = titlePhotoHeight(page, titlePhotoCount(p)) + 'px';
+        const titleStyle = getComputedStyle(titleLine);
+        const textHeight = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0) + contentArea.offsetHeight;
+        layoutTitlePhotos(page, photos, textHeight);
         updateTitleOverflow(page, titleLine, contentArea);
       }
     };
@@ -943,10 +1052,78 @@
   }
 
   // ---------------- Gallery page body ----------------
+  function attachImageCropDrag(cell, img, p, idx){
+    let drag = null;
+
+    const onMove = e => {
+      if(!drag || e.pointerId !== drag.pointerId) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if(Math.abs(dx) > 2 || Math.abs(dy) > 2) drag.moved = true;
+      let nx = drag.startPos.x;
+      let ny = drag.startPos.y;
+      if(drag.overflowX > 0.5) nx = drag.startPos.x - (dx * 100 / drag.overflowX);
+      if(drag.overflowY > 0.5) ny = drag.startPos.y - (dy * 100 / drag.overflowY);
+      nx = Math.max(0, Math.min(100, nx));
+      ny = Math.max(0, Math.min(100, ny));
+      drag.cur = { x:nx, y:ny };
+      applyImagePosition(img, { x:+nx.toFixed(2), y:+ny.toFixed(2) });
+    };
+
+    const endDrag = e => {
+      if(!drag || (e && e.pointerId !== drag.pointerId)) return;
+      const d = drag;
+      drag = null;
+      cell.classList.remove('dragging');
+      try{ cell.releasePointerCapture(d.pointerId); }catch(err){}
+      cell.removeEventListener('pointermove', onMove);
+      cell.removeEventListener('pointerup', endDrag);
+      cell.removeEventListener('pointercancel', endDrag);
+      if(d.moved){
+        p.imagePos[idx] = {
+          x: Math.round(d.cur.x * 100) / 100,
+          y: Math.round(d.cur.y * 100) / 100
+        };
+        applyImagePosition(img, p.imagePos[idx]);
+        commit();
+      }
+    };
+
+    cell.addEventListener('pointerdown', e=>{
+      if(e.button != null && e.button !== 0) return;
+      if(e.target.closest && e.target.closest('.gallery-cell-remove')) return;
+      const natW = img.naturalWidth || img.width;
+      const natH = img.naturalHeight || img.height;
+      if(!natW || !natH) return;
+      const rect = cell.getBoundingClientRect();
+      if(!rect.width || !rect.height) return;
+      e.preventDefault();
+      galleryActiveCell = idx;
+      const scale = Math.max(rect.width / natW, rect.height / natH);
+      const startPos = getImagePos(p, idx);
+      drag = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startPos,
+        cur: { x:startPos.x, y:startPos.y },
+        moved: false,
+        overflowX: Math.max(0, natW * scale - rect.width),
+        overflowY: Math.max(0, natH * scale - rect.height)
+      };
+      cell.classList.add('dragging');
+      try{ cell.setPointerCapture(e.pointerId); }catch(err){}
+      cell.addEventListener('pointermove', onMove);
+      cell.addEventListener('pointerup', endDrag);
+      cell.addEventListener('pointercancel', endDrag);
+    });
+  }
+
   function buildGalleryPageBody(p){
     const grid = document.createElement('div');
     grid.className = 'gallery-grid';
     if(!Array.isArray(p.images)) p.images = new Array(p.type === 'title' ? titlePhotoCount(p) : 8).fill(null);
+    ensureImagePos(p);
 
     p.images.slice(0, p.type === 'title' ? titlePhotoCount(p) : p.images.length).forEach((imgData, idx)=>{
       const cell = document.createElement('div');
@@ -959,7 +1136,13 @@
       if(imgData){
         const img = document.createElement('img');
         img.src = imgData;
+        img.draggable = false;
+        img.alt = '';
+        applyImagePosition(img, getImagePos(p, idx));
         cell.appendChild(img);
+        cell.title = 'អូសលើរូបភាពដើម្បីកាត់ · ចុចទ្វេដងដើម្បីដូររូបភាព';
+        attachImageCropDrag(cell, img, p, idx);
+
         const rm = document.createElement('button');
         rm.className = 'gallery-cell-remove';
         rm.innerHTML = '&times;';
@@ -967,10 +1150,18 @@
         rm.addEventListener('click', (e)=>{
           e.stopPropagation();
           p.images[idx] = null;
+          p.imagePos[idx] = null;
           renderCanvas();
           commit();
         });
         cell.appendChild(rm);
+
+        cell.addEventListener('dblclick', (e)=>{
+          if(e.target.closest && e.target.closest('.gallery-cell-remove')) return;
+          e.preventDefault();
+          galleryActiveCell = idx;
+          fileInput.click();
+        });
       }else{
         const ph = document.createElement('div');
         ph.className = 'gallery-cell-placeholder';
@@ -981,13 +1172,17 @@
 
       cell.tabIndex = 0;
       cell.setAttribute('role', 'button');
-      cell.setAttribute('aria-label', `បញ្ចូលរូបភាព ${idx + 1}`);
+      cell.setAttribute('aria-label', imgData ? 'អូសដើម្បីកាត់រូបភាព' : `បញ្ចូលរូបភាព ${idx + 1}`);
       cell.addEventListener('keydown', e=>{
         if(e.target === cell && (e.key === 'Enter' || e.key === ' ')){
           e.preventDefault(); galleryActiveCell = idx; fileInput.click();
         }
       });
-      cell.addEventListener('click', ()=>{ galleryActiveCell = idx; fileInput.click(); });
+      cell.addEventListener('click', ()=>{
+        if(cell.classList.contains('has-img')) return;
+        galleryActiveCell = idx;
+        fileInput.click();
+      });
       fileInput.addEventListener('change', (e)=>{
         const file = e.target.files[0];
         if(file) loadImageToCell(file, p, idx, cell);
@@ -1087,7 +1282,9 @@
     try{
       const raw = await blobToDataUrl(file);
       const compressed = await compressImageDataUrl(raw, 1600, 0.85);
+      ensureImagePos(p);
       p.images[idx] = compressed;
+      p.imagePos[idx] = { x:50, y:50 };
       renderCanvas();
       commit();
     }catch(err){
@@ -1128,7 +1325,9 @@
       if(!blob.type || !blob.type.startsWith('image/')) throw new Error('not an image: ' + blob.type);
       const raw = await blobToDataUrl(blob);
       const compressed = await compressImageDataUrl(raw, 1600, 0.85);
+      ensureImagePos(p);
       p.images[idx] = compressed;
+      p.imagePos[idx] = { x:50, y:50 };
       renderCanvas();
       commit();
     }catch(err){
@@ -1577,46 +1776,20 @@
     const titleLine = buildStaticTitleLine(p);
     first.body.appendChild(titleLine);
 
-    const headerH = first.pageEl.querySelector('.page-header').offsetHeight;
-    const footerH = first.footer.offsetHeight;
-    const bodyStyle = getComputedStyle(first.body);
-    const padTop = parseFloat(bodyStyle.paddingTop) || 0;
-    const padBottom = parseFloat(bodyStyle.paddingBottom) || 0;
-    const padLeft = parseFloat(bodyStyle.paddingLeft) || 0;
-    const padRight = parseFloat(bodyStyle.paddingRight) || 0;
-    const titleStyle = getComputedStyle(titleLine);
-    const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
-    const bodyContentH = PX_H - headerH - footerH - padTop - padBottom;
-    const photoCount = titlePhotoCount(p);
-    const hasPhotos = photoCount > 0 && (p.images || []).slice(0, photoCount).some(Boolean);
-    const photoHeight = hasPhotos ? titlePhotoHeight(first.pageEl, photoCount) : 0;
-    const firstAvailable = Math.max(60, bodyContentH - titleH - 14 - (hasPhotos ? photoHeight + 12 : 0));
-    const nextAvailable = Math.max(60, bodyContentH - 14);
-    const contentWidth = first.body.clientWidth - padLeft - padRight;
+    const content = document.createElement('div');
+    content.className = 'content-textarea';
+    content.textContent = insertKhmerBreaks(p.content || '');
+    first.body.appendChild(content);
 
-    const chunks = await paginateContent(p.content || '', firstAvailable, nextAvailable, contentWidth);
-
-    chunks.forEach((chunk, i)=>{
-      let body = first.body;
-      if(i > 0){
-        const shell = createExportShell(p, footerText + ' (បន្ត)');
-        container.appendChild(shell.pageEl);
-        body = shell.body;
-      }
-      const content = document.createElement('div');
-      content.className = 'content-textarea';
-      content.style.whiteSpace = 'pre-wrap';
-      content.style.flex = 'none';
-      content.style.textIndent = i === 0 ? '2em' : '0';
-      content.textContent = insertKhmerBreaks(chunk);
-      body.appendChild(content);
-      if(i === 0 && hasPhotos){
-        const photos = buildStaticGalleryBody(p);
-        photos.classList.add('title-gallery');
-        photos.style.height = photoHeight + 'px';
-        body.appendChild(photos);
-      }
-    });
+    const hasPhotos = (p.images || []).slice(0, titlePhotoCount(p)).some(Boolean);
+    if(hasPhotos){
+      const photos = await buildStaticGalleryBody(p);
+      photos.classList.add('title-gallery');
+      const titleStyle = getComputedStyle(titleLine);
+      const titleH = titleLine.offsetHeight + (parseFloat(titleStyle.marginBottom) || 0);
+      layoutTitlePhotos(first.pageEl, photos, titleH + content.offsetHeight);
+      first.body.appendChild(photos);
+    }
   }
 
   function buildStaticHeader(p){
@@ -1630,47 +1803,110 @@
     return header;
   }
 
-  function buildStaticGalleryBody(p){
+  // html2canvas ignores object-position, so bake the chosen crop into a
+  // 3:2 image before building the static export page.
+  async function renderCroppedImageDataUrl(src, pos){
+    try{
+      const img = await loadImageElement(src);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if(!w || !h) return src;
+      const targetRatio = 3 / 2;
+      const srcRatio = w / h;
+      let sx = 0, sy = 0, sw = w, sh = h;
+      const px = pos && Number.isFinite(pos.x) ? pos.x : 50;
+      const py = pos && Number.isFinite(pos.y) ? pos.y : 50;
+      if(srcRatio > targetRatio){
+        sw = h * targetRatio;
+        sx = (w - sw) * (px / 100);
+      }else if(srcRatio < targetRatio){
+        sh = w / targetRatio;
+        sy = (h - sh) * (py / 100);
+      }
+      const outW = 702, outH = 468;
+      const canvas = document.createElement('canvas');
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+      return canvas.toDataURL('image/jpeg', 0.92);
+    }catch(err){
+      console.warn('image crop render failed', err);
+      return src;
+    }
+  }
+
+  async function buildStaticGalleryBody(p){
     const grid = document.createElement('div');
     grid.className = 'gallery-grid';
-    const images = Array.isArray(p.images) ? p.images : new Array(8).fill(null);
-    images.slice(0, p.type === 'title' ? titlePhotoCount(p) : images.length).forEach(imgData=>{
+    if(!Array.isArray(p.images)) p.images = new Array(p.type === 'title' ? titlePhotoCount(p) : 8).fill(null);
+    ensureImagePos(p);
+    const images = p.images;
+    const count = p.type === 'title' ? titlePhotoCount(p) : images.length;
+    const cells = await Promise.all(images.slice(0, count).map(async (imgData, idx)=>{
       const cell = document.createElement('div');
       cell.className = 'gallery-cell' + (imgData ? ' has-img' : '');
       cell.style.cursor = 'default';
       if(imgData){
         const img = document.createElement('img');
-        img.src = imgData;
+        img.src = await renderCroppedImageDataUrl(imgData, getImagePos(p, idx));
         cell.appendChild(img);
       }else{
         cell.style.border = 'none';
         cell.style.background = '#fff';
       }
-      grid.appendChild(cell);
-    });
+      return cell;
+    }));
+    cells.forEach(cell=>grid.appendChild(cell));
     return grid;
+  }
+
+  // Make sure the Moul webfont is fetched before drawing cover text on a
+  // canvas, otherwise export can silently fall back to a system sans-serif.
+  const COVER_FONT_SAMPLE = 'ព្រះរាជាណាចក្រកម្ពុជា';
+  function loadCoverFonts(){
+    if(!document.fonts || !document.fonts.load) return Promise.resolve();
+    return Promise.all([
+      document.fonts.load('400 28px "Moul"', COVER_FONT_SAMPLE),
+      document.fonts.load('400 21px "Moul"', COVER_FONT_SAMPLE)
+    ]).catch(()=>{});
   }
 
   // Renders a cover text line to a data-URL PNG with a white fill and subtle
   // drop shadow, so html2canvas keeps the Moul webfont and effect correctly.
   function renderCoverLineImage(text, size, scale){
-    const W = 694, H = Math.round(size*1.4) + 4;
+    const W = 694;
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.font = '400 '+size+'px "Moul", sans-serif';
+    const baseMetrics = probe.measureText(text);
+    const fit = baseMetrics.width > W ? (size * W / baseMetrics.width) : size;
+
+    const font = '400 '+fit+'px "Moul", sans-serif';
+    probe.font = font;
+    const m = probe.measureText(text);
+    const ascent = Math.max(m.actualBoundingBoxAscent || 0, m.fontBoundingBoxAscent || 0, size);
+    const descent = Math.max(m.actualBoundingBoxDescent || 0, m.fontBoundingBoxDescent || 0, size * 0.5);
+    const glyphH = ascent + descent;
+    // Reserve room for Moul's tall Khmer marks plus the drop shadow so no
+    // glyph is clipped at the top or bottom of the exported line image.
+    const padY = 6;
+    const H = Math.ceil(Math.max(size * 1.9, glyphH) + padY * 2);
     const cw = W*scale, ch = H*scale;
     const canvas = document.createElement('canvas');
     canvas.width = cw; canvas.height = ch;
     const ctx = canvas.getContext('2d');
     ctx.scale(scale, scale);
-    ctx.font = size+'px "Moul", sans-serif';
+    ctx.font = font;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.textBaseline = 'alphabetic';
     ctx.shadowColor = 'rgba(0,0,0,0.5)';
     ctx.shadowBlur = 3;
     ctx.shadowOffsetY = 2;
-    const w = ctx.measureText(text).width;
-    const fit = w > W ? (size * W / w) : size;
-    if(fit < size) ctx.font = fit+'px "Moul", sans-serif';
+    const baseline = padY + Math.max(0, (H - padY*2 - glyphH) / 2) + ascent;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, W/2, H/2);
+    ctx.fillText(text, W/2, baseline);
     return { src: canvas.toDataURL('image/png'), height: H };
   }
 
@@ -1744,6 +1980,7 @@
     printArea.style.top = '0';
 
     try{
+      await loadCoverFonts();
       if(document.fonts && document.fonts.ready) await document.fonts.ready;
 
       const coverPage = buildStaticCover(state.cover);
@@ -1760,7 +1997,8 @@
           await appendStaticTitlePages(printArea, p, idx);
         }else{
           const shell = createExportShell(p, khmerDigits(idx+1));
-          shell.body.appendChild(buildStaticGalleryBody(p));
+          shell.body.classList.add('gallery-body');
+          shell.body.appendChild(await buildStaticGalleryBody(p));
           printArea.appendChild(shell.pageEl);
         }
       }
@@ -1776,7 +2014,7 @@
         if(i > 0) pdf.addPage('a4');
         pdf.addImage(imgData, 'JPEG', 0, 0, MM_W, MM_H);
       }
-      pdf.save('report.pdf');
+      pdf.save(exportPdfFileName());
       showToast('បាននាំចេញជា PDF');
     }catch(err){
       console.error(err);
@@ -1873,5 +2111,6 @@
   }
 
   initTheme();
+  loadCoverFonts();
   initApp();
 })();

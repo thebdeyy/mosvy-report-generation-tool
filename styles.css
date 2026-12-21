@@ -168,6 +168,7 @@
     background:transparent; outline:none; padding:0;
   }
   .page-body{flex:1; display:flex; flex-direction:column; padding:36px 40px;}
+  .page-body.gallery-body{padding-top:20px; padding-bottom:20px;}
   .page-footer{
     text-align:center; font-size:11px; color:#888; padding:10px 0 20px;
   }
@@ -191,19 +192,23 @@
   }
   .content-textarea:hover, .content-textarea:focus{background:#f9f9fa;}
 
-  /* gallery grid: 2 columns x 4 rows = 8 cells */
+  /* gallery grid: 2 columns x 4 rows = 8 cells, each locked to a 3:2 ratio */
   .gallery-grid{
-    display:grid; grid-template-columns:1fr 1fr; grid-template-rows:repeat(4, 1fr);
-    gap:12px; flex:1;
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:12px; flex:none; align-content:start;
   }
   .gallery-cell{
     border:1.5px dashed #cfd2d8; border-radius:6px; position:relative; overflow:hidden;
     display:flex; align-items:center; justify-content:center; background:#fafafb;
-    min-height:0; cursor:pointer;
+    min-height:0; cursor:pointer; aspect-ratio:3 / 2;
   }
-  .gallery-cell.has-img{border-style:solid; border-color:#e1e3e8; background:#fff;}
+  .gallery-cell.has-img{border-style:solid; border-color:#e1e3e8; background:#fff; cursor:grab; touch-action:none;}
+  .gallery-cell.has-img:active, .gallery-cell.has-img.dragging{cursor:grabbing;}
   .gallery-cell.dragover{border-color:var(--accent); background:#eaf3ee;}
-  .gallery-cell img{width:100%; height:100%; object-fit:cover; display:block;}
+  .gallery-cell img{
+    width:100%; height:100%; object-fit:cover; display:block;
+    pointer-events:none; user-select:none; -webkit-user-drag:none;
+  }
   .gallery-cell-placeholder{
     display:flex; flex-direction:column; align-items:center; gap:4px; color:#a3a7ae; font-size:11px;
     text-align:center; padding:6px;
@@ -228,16 +233,17 @@
     background-size:cover; background-position:center; overflow:hidden;
     display:flex; flex-direction:column; align-items:center; color:#fff;
     padding:60px 50px 40px;
+    font-family:'Moul', sans-serif; font-weight:400; font-synthesis:none;
   }
   .cover-canvas .cv-line1, .cover-canvas .cv-line2{
-    text-align:center; font-size:28px; font-weight:400; outline:none; border:none; background:transparent;
-    width:100%; color:inherit; font-family:'Moul', sans-serif; border-radius:6px; padding:2px;
+    text-align:center; font-size:28px; font-weight:400; line-height:1.9; outline:none; border:none; background:transparent;
+    width:100%; color:inherit; font-family:'Moul', sans-serif; border-radius:6px; padding:4px 2px;
   }
   .cover-canvas .cv-divider{width:240px; height:16px; display:block; margin:6px auto 0;}
   .cover-canvas .cv-logo{width:220px; height:220px; border-radius:50%; margin:120px 0 30px; object-fit:cover;}
   .cover-canvas .cv-subtitle{
-    text-align:center; font-size:21px; font-weight:600; outline:none; border:none; background:transparent;
-    width:100%; color:inherit; font-family:'Moul', sans-serif; margin-bottom:24px; border-radius:6px; padding:2px;
+    text-align:center; font-size:21px; font-weight:400; line-height:1.9; outline:none; border:none; background:transparent;
+    width:100%; color:inherit; font-family:'Moul', sans-serif; margin-bottom:24px; border-radius:6px; padding:4px 2px;
   }
   .cover-canvas .cv-line1:hover,.cover-canvas .cv-line2:hover,.cover-canvas .cv-line1:focus,.cover-canvas .cv-line2:focus,
   .cover-canvas .cv-subtitle:hover,.cover-canvas .cv-subtitle:focus{outline:1px solid rgba(255,255,255,.35);}
@@ -246,17 +252,17 @@
   }
   .cover-canvas .cv-box{
     background:rgba(0,0,0,0.12); border:2.5px solid #f2f0e6; border-radius:40px; padding:20px 30px; width:80%;
-    display:flex; flex-direction:column; gap:6px; align-items:center;
+    display:flex; flex-direction:column; gap:8px; align-items:center;
   }
   .cover-canvas .cv-boxline{
-    text-align:center; font-size:18px; font-weight:600; outline:none; border:none; background:transparent;
-    width:100%; color:inherit; font-family:'Moul', sans-serif; border-radius:6px; padding:2px;
+    text-align:center; font-size:18px; font-weight:400; line-height:1.9; outline:none; border:none; background:transparent;
+    width:100%; color:inherit; font-family:'Moul', sans-serif; border-radius:6px; padding:4px 2px;
   }
   .cover-canvas .cv-boxline:hover,.cover-canvas .cv-boxline:focus{background:rgba(255,255,255,.15);}
   .cover-canvas .cv-month-row{
     display:flex; align-items:center; justify-content:center; gap:8px;
     width:100%; color:inherit; font-family:'Moul', sans-serif; font-size:18px;
-    font-weight:600; line-height:1.5; text-shadow:0 1px 3px rgba(0,0,0,.55);
+    font-weight:400; line-height:1.9; text-shadow:0 1px 3px rgba(0,0,0,.55);
   }
   .cover-canvas .cv-month-label{white-space:nowrap;}
   .cover-canvas .cv-month-select{
@@ -341,6 +347,11 @@
   .title-body{position:relative;}
   .title-gallery{grid-template-rows:none; grid-auto-rows:1fr; min-height:0;}
   .title-gallery[hidden]{display:none;}
+  .title-gallery > .gallery-cell[hidden]{display:none;}
+
+  .title-body > .eventtitle-input{flex-shrink:0;}
+  .title-gallery{flex-shrink:0;}
+  .title-gallery > .gallery-cell{aspect-ratio:3 / 2;}
 
   /* ===================== DARK THEME ===================== */
   /* Chrome turns dark, but the "paper" is only dark on screen. Paper rules are
